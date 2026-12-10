@@ -1,0 +1,94 @@
+package com.example.data.prefs
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.example.data.model.GcPreset
+import com.example.data.model.LauncherSettings
+import com.example.data.model.RendererBackend
+
+class LauncherPreferences(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun ensureDefaultRamForDevice(totalDeviceRamMb: Int) {
+        if (!prefs.contains(KEY_RAM_MB)) {
+            val recommended = when {
+                totalDeviceRamMb <= 2200 -> 768
+                totalDeviceRamMb <= 3200 -> 1024
+                else -> 1536
+            }
+            prefs.edit().putInt(KEY_RAM_MB, recommended).apply()
+        }
+    }
+
+    fun getSelectedVersionId(): String? = prefs.getString(KEY_SELECTED_VERSION, null)
+
+    fun setSelectedVersionId(versionId: String) {
+        prefs.edit().putString(KEY_SELECTED_VERSION, versionId).apply()
+    }
+
+    fun getSettings(): LauncherSettings {
+        val ramMb = prefs.getInt(KEY_RAM_MB, 1024).coerceIn(512, 2048)
+        val gcName = prefs.getString(KEY_GC_PRESET, GcPreset.LOW_RAM_G1GC.name)
+        val gcPreset = runCatching { GcPreset.valueOf(gcName ?: "") }
+            .getOrDefault(GcPreset.LOW_RAM_G1GC)
+        val rendererName = prefs.getString(KEY_RENDERER, RendererBackend.GL4ES.name)
+        val renderer = runCatching { RendererBackend.valueOf(rendererName ?: "") }
+            .getOrDefault(RendererBackend.GL4ES)
+        return LauncherSettings(
+            allocatedRamMb = ramMb,
+            gcPreset = gcPreset,
+            renderer = renderer,
+            killLauncherOnLaunch = prefs.getBoolean(KEY_KILL_LAUNCHER, true),
+            customJvmArgs = prefs.getString(KEY_CUSTOM_JVM_ARGS, "") ?: "",
+            controlOpacity = prefs.getFloat(KEY_CONTROL_OPACITY, 0.72f),
+            controlScale = prefs.getFloat(KEY_CONTROL_SCALE, 1.0f)
+        )
+    }
+
+    fun saveSettings(settings: LauncherSettings) {
+        prefs.edit()
+            .putInt(KEY_RAM_MB, settings.allocatedRamMb.coerceIn(512, 2048))
+            .putString(KEY_GC_PRESET, settings.gcPreset.name)
+            .putString(KEY_RENDERER, settings.renderer.name)
+            .putBoolean(KEY_KILL_LAUNCHER, settings.killLauncherOnLaunch)
+            .putString(KEY_CUSTOM_JVM_ARGS, settings.customJvmArgs.trim())
+            .putFloat(KEY_CONTROL_OPACITY, settings.controlOpacity.coerceIn(0.25f, 1.0f))
+            .putFloat(KEY_CONTROL_SCALE, settings.controlScale.coerceIn(0.75f, 1.4f))
+            .apply()
+    }
+
+    fun saveButtonPosition(buttonId: String, xFraction: Float, yFraction: Float) {
+        prefs.edit()
+            .putFloat("btn_${buttonId}_x", xFraction.coerceIn(0f, 0.95f))
+            .putFloat("btn_${buttonId}_y", yFraction.coerceIn(0f, 0.92f))
+            .apply()
+    }
+
+    fun getButtonPosition(buttonId: String, defaultX: Float, defaultY: Float): Pair<Float, Float> {
+        val x = prefs.getFloat("btn_${buttonId}_x", defaultX)
+        val y = prefs.getFloat("btn_${buttonId}_y", defaultY)
+        return x to y
+    }
+
+    fun resetButtonPositions(buttonIds: List<String>) {
+        val editor = prefs.edit()
+        buttonIds.forEach { id ->
+            editor.remove("btn_${id}_x").remove("btn_${id}_y")
+        }
+        editor.apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "litecraft_prefs"
+        private const val KEY_SELECTED_VERSION = "selected_version"
+        private const val KEY_RAM_MB = "ram_mb"
+        private const val KEY_GC_PRESET = "gc_preset"
+        private const val KEY_RENDERER = "renderer"
+        private const val KEY_KILL_LAUNCHER = "kill_launcher"
+        private const val KEY_CUSTOM_JVM_ARGS = "custom_jvm_args"
+        private const val KEY_CONTROL_OPACITY = "control_opacity"
+        private const val KEY_CONTROL_SCALE = "control_scale"
+    }
+}

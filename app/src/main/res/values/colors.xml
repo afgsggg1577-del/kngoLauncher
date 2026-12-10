@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_obsidian">#FF0D1318</color>
+    <color name="bg_surface">#FF151F27</color>
+    <color name="bg_surface_elevated">#FF1C2A34</color>
+    <color name="bg_stroke">#FF283A47</color>
+
+    <color name="emerald_primary">#FF22E584</color>
+    <color name="emerald_dark">#FF10A85E</color>
+    <color name="emerald_tint">#2222E584</color>
+
+    <color name="amber_snapshot">#FFF59E0B</color>
+    <color name="amber_tint">#22F59E0B</color>
+
+    <color name="blue_legacy">#FF60A5FA</color>
+    <color name="blue_tint">#2260A5FA</color>
+
+    <color name="red_danger">#FFEF4444</color>
+    <color name="red_tint">#22EF4444</color>
+
+    <color name="text_primary">#FFEAF0F6</color>
+    <color name="text_secondary">#FF95A4B3</color>
+    <color name="text_on_emerald">#FF062013</color>
+
+    <color name="touch_key_bg">#88151F27</color>
+    <color name="touch_key_stroke">#AA22E584</color>
+    <color name="touch_key_pressed">#CC22E584</color>
+</resources>

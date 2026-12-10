@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LiteCraft</string>
+    <string name="game_process_label">LiteCraft Engine</string>
+    <string name="tab_play">Versions</string>
+    <string name="tab_settings">Performance</string>
+    <string name="tab_account">Account</string>
+
+    <string name="cat_all">All</string>
+    <string name="cat_release">Releases</string>
+    <string name="cat_snapshot">Snapshots</string>
+    <string name="cat_old_beta">Old Beta</string>
+    <string name="cat_old_alpha">Old Alpha</string>
+
+    <string name="search_versions_hint">Search version (e.g. 1.21.4, b1.7.3)…</string>
+    <string name="btn_launch">Download &amp; Launch</string>
+    <string name="btn_launch_ready">Launch Game</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_refresh">Refresh Manifest</string>
+
+    <string name="ram_allocator_title">JVM Heap RAM Allocator (512–2048 MB)</string>
+    <string name="gc_strategy_title">Garbage Collector Tuning</string>
+    <string name="renderer_title">Graphics Translation Layer</string>
+    <string name="kill_launcher_title">Kill Launcher UI Process on Launch</string>
+    <string name="kill_launcher_desc">Frees ~35–50 MB of launcher RAM when the isolated :game process starts</string>
+    <string name="touch_opacity_title">Touch Control Opacity</string>
+    <string name="touch_scale_title">Touch Button Scale</string>
+    <string name="custom_jvm_title">Extra JVM Arguments (Optional)</string>
+    <string name="custom_jvm_hint">e.g. -Dfml.readTimeout=60</string>
+    <string name="jvm_preview_title">Generated JVM Launch Flags</string>
+
+    <string name="offline_title">Offline / Local Profile</string>
+    <string name="offline_hint">Username (3–16 chars)</string>
+    <string name="btn_save_offline">Activate Offline Profile</string>
+    <string name="ms_oauth_title">Microsoft Account (OAuth 2.0)</string>
+    <string name="ms_oauth_desc">Sign in via Microsoft Device Code to authenticate Xbox Live &amp; Minecraft Java ownership.</string>
+    <string name="btn_ms_start">Sign in with Microsoft</string>
+    <string name="btn_ms_verify">Complete Sign-In</string>
+
+    <string name="app_version_badge">v2.0</string>
+    <string name="about_title">About LiteCraft v2.0</string>
+    <string name="game_customize_controls">Customize HUD</string>
+    <string name="game_done_customizing">Save Layout</string>
+    <string name="game_reset_controls">Reset HUD</string>
+    <string name="game_exit">Exit Game</string>
+    <string name="game_toggle_logs">Logs</string>
+</resources>
