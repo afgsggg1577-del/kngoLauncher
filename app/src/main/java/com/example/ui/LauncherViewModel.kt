@@ -163,11 +163,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _selectedDetail.value = null
         viewModelScope.launch {
             runCatching { repository.fetchVersionDetail(entry) }
-                .onSuccess { detail -> _selectedDetail.value = detail }
+                .onSuccess { detail ->
+                    if (_selectedVersion.value?.id == entry.id) {
+                        _selectedDetail.value = detail
+                    }
+                }
         }
     }
 
     fun resolveRuntimeForSelection(): JvmRuntime {
+        _settings.value.javaRuntimeOverride?.let { return it }
         val entry = _selectedVersion.value ?: return JvmRuntime.JAVA_21
         val detail = _selectedDetail.value
         return JavaRuntimeManager.selectRuntimeForVersion(
@@ -205,7 +210,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
             val installResult = versionInstaller.installVersion(
                 entry = entry,
-                assetObjectLimit = 40
+                assetObjectLimit = 40,
+                runtimeOverride = _settings.value.javaRuntimeOverride
             )
             installResult.onSuccess { pkg ->
                 _selectedDetail.value = pkg.detail

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "LiteCraft"
+rootProject.name = "kngoLauncher"
 
 include(":app")

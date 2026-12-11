@@ -1,186 +1,263 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@color/bg_surface">
 
-    <LinearLayout
+    <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="18dp">
+        android:paddingHorizontal="18dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="24dp">
 
-        <!-- Sheet Header -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+        <!-- Drag Handle -->
+        <View
+            android:id="@+id/viewAccountSheetHandle"
+            android:layout_width="36dp"
+            android:layout_height="4dp"
+            android:background="@drawable/bg_pill_neutral"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
 
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Switch or Add Account"
-                android:textColor="@color/text_primary"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/ivAccountSheetHead"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginTop="14dp"
+            android:contentDescription="Player Account"
+            android:src="@drawable/ic_skin_head"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/viewAccountSheetHandle" />
 
-            <TextView
-                android:id="@+id/btnCloseAccountsDialog"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingHorizontal="12dp"
-                android:text="Close"
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Saved Accounts List -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvSavedAccounts"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:nestedScrollingEnabled="false" />
-
-        <!-- Add Offline Account -->
         <TextView
+            android:id="@+id/tvAccountsHeader"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:text="Accounts"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            app:layout_constraintBottom_toBottomOf="@id/ivAccountSheetHead"
+            app:layout_constraintEnd_toStartOf="@id/btnCloseAccountsDialog"
+            app:layout_constraintStart_toEndOf="@id/ivAccountSheetHead"
+            app:layout_constraintTop_toTopOf="@id/ivAccountSheetHead" />
+
+        <TextView
+            android:id="@+id/btnCloseAccountsDialog"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="Done"
+            android:textColor="@color/emerald_primary"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            app:layout_constraintBottom_toBottomOf="@id/tvAccountsHeader"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="@id/tvAccountsHeader" />
+
+        <!-- Saved Accounts Section -->
+        <TextView
+            android:id="@+id/tvSavedProfilesLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="@string/offline_title"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:letterSpacing="0.06"
+            android:text="SAVED PROFILES"
+            android:textColor="@color/text_secondary"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/tvAccountsHeader" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvSavedAccounts"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginTop="8dp"
+            android:nestedScrollingEnabled="false"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/tvSavedProfilesLabel" />
+
+        <!-- Add Offline Account Card -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardOfflineProfile"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_elevated_box"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/rvSavedAccounts">
+
+            <TextView
+                android:id="@+id/tvOfflineLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.06"
+                android:text="@string/offline_title"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
             <EditText
                 android:id="@+id/etDialogOfflineUsername"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_elevated_box"
+                android:layout_marginTop="8dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_card_surface"
                 android:hint="@string/offline_hint"
                 android:inputType="textNoSuggestions"
                 android:maxLength="16"
                 android:paddingHorizontal="12dp"
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_secondary"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                app:layout_constraintEnd_toStartOf="@id/btnDialogAddOffline"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvOfflineLabel" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDialogAddOffline"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
-                android:layout_marginStart="8dp"
-                android:backgroundTint="@color/emerald_primary"
-                android:text="Add Offline"
+                android:stateListAnimator="@null"
+                android:text="@string/btn_save_offline"
                 android:textColor="@color/text_on_emerald"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                app:cornerRadius="10dp" />
-        </LinearLayout>
+                app:backgroundTint="@color/emerald_primary"
+                app:cornerRadius="10dp"
+                app:elevation="0dp"
+                app:layout_constraintBottom_toBottomOf="@id/etDialogOfflineUsername"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="@id/etDialogOfflineUsername" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <!-- Add Microsoft OAuth Account (Zero-WebView Device Code Flow) -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/ms_oauth_title"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnDialogStartMsAuth"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_ms_start"
-            android:textColor="@color/emerald_primary"
-            app:cornerRadius="10dp"
-            app:strokeColor="@color/emerald_primary" />
-
-        <!-- Device Code Box -->
+        <!-- Add Microsoft OAuth Account Card -->
         <LinearLayout
-            android:id="@+id/layoutDialogDeviceCode"
-            android:layout_width="match_parent"
+            android:id="@+id/cardMsOauth"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_elevated_box"
             android:orientation="vertical"
-            android:padding="12dp"
-            android:visibility="gone">
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardOfflineProfile">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Enter this code in your system browser:"
+                android:letterSpacing="0.06"
+                android:text="@string/ms_oauth_title"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:textSize="10sp"
+                android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvDialogUserCode"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:fontFamily="monospace"
+                android:text="@string/ms_oauth_desc"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDialogStartMsAuth"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:text="@string/btn_ms_start"
                 android:textColor="@color/emerald_primary"
-                android:textSize="22sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                app:cornerRadius="10dp"
+                app:strokeColor="@color/emerald_primary" />
 
             <LinearLayout
+                android:id="@+id/layoutDialogDeviceCode"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:orientation="horizontal">
+                android:background="@drawable/bg_card_surface"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDialogCopyAndOpen"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="@color/emerald_primary"
-                    android:text="Copy &amp; Open Browser"
-                    android:textColor="@color/text_on_emerald"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    app:cornerRadius="10dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDialogVerifyMs"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
+                <TextView
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
-                    android:text="Verify"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp"
-                    app:cornerRadius="10dp" />
+                    android:layout_height="wrap_content"
+                    android:text="Enter this code in your system browser:"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/tvDialogUserCode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/emerald_primary"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnDialogCopyAndOpen"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:stateListAnimator="@null"
+                        android:text="Copy &amp; Open"
+                        android:textColor="@color/text_on_emerald"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/emerald_primary"
+                        app:cornerRadius="10dp"
+                        app:elevation="0dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnDialogVerifyMs"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:text="Verify"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/bg_stroke" />
+                </LinearLayout>
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvDialogMsStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvDialogMsStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp"
-            android:visibility="gone" />
-
-    </LinearLayout>
-</ScrollView>
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</androidx.core.widget.NestedScrollView>

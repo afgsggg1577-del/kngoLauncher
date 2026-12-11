@@ -101,6 +101,7 @@ class VersionInstaller(
     suspend fun installVersion(
         entry: VersionEntry,
         assetObjectLimit: Int = 0,
+        runtimeOverride: JvmRuntime? = null,
         onProgress: ((DownloadProgress) -> Unit)? = null
     ): Result<InstalledVersionPackage> = withContext(Dispatchers.IO) {
         runCatching {
@@ -113,7 +114,7 @@ class VersionInstaller(
                     cause = e
                 )
             }
-            val requiredRuntime = JavaRuntimeManager.selectRuntimeForVersion(
+            val requiredRuntime = runtimeOverride ?: JavaRuntimeManager.selectRuntimeForVersion(
                 versionId = detail.id,
                 versionType = detail.type,
                 manifestJavaMajor = detail.javaVersion?.majorVersion
@@ -137,11 +138,16 @@ class VersionInstaller(
             val resolvedLibraries = resolveCrossPlatformLibraries(detail)
             val libRoot = librariesDir()
             val canonicalLibRoot = libRoot.canonicalPath
+            val canonicalLibPrefix = if (canonicalLibRoot.endsWith(File.separator)) {
+                canonicalLibRoot
+            } else {
+                canonicalLibRoot + File.separator
+            }
             val libraryFiles = mutableListOf<File>()
             resolvedLibraries.forEachIndexed { index, artifact ->
                 val relPath = (artifact.path ?: "unnamed_$index.jar").trimStart('/')
                 val dest = File(libRoot, relPath)
-                if (!dest.canonicalPath.startsWith(canonicalLibRoot)) {
+                if (!dest.canonicalPath.startsWith(canonicalLibPrefix)) {
                     throw SecurityException("Blocked library path traversal: $relPath")
                 }
                 libraryFiles.add(dest)
@@ -193,16 +199,18 @@ class VersionInstaller(
                 val objectsDir = assetsObjectsDir()
                 val rawObjects = parsedAssets.objects.entries
                 val selectedObjects = if (assetObjectLimit > 0) rawObjects.take(assetObjectLimit) else rawObjects
-                val assetEntries = selectedObjects.map { (logicalPath, obj) ->
-                    val prefix = obj.hash.take(2)
-                    DownloadEntry(
-                        url = obj.downloadUrl,
-                        destination = File(objectsDir, "$prefix/${obj.hash}"),
-                        expectedSha1 = obj.hash,
-                        expectedSize = obj.size,
-                        label = logicalPath.substringAfterLast('/')
-                    )
-                }
+                val assetEntries = selectedObjects
+                    .filter { (_, obj) -> obj.hash.length >= 2 }
+                    .map { (logicalPath, obj) ->
+                        val prefix = obj.hash.take(2)
+                        DownloadEntry(
+                            url = obj.downloadUrl,
+                            destination = File(objectsDir, "$prefix/${obj.hash}"),
+                            expectedSha1 = obj.hash,
+                            expectedSize = obj.size,
+                            label = logicalPath.substringAfterLast('/')
+                        )
+                    }
                 assetDownloader.downloadAll(
                     entries = assetEntries,
                     phaseLabel = "Verifying ${detail.id} assets (${assetEntries.size})",
@@ -302,7 +310,10 @@ class VersionInstaller(
         for (lib in detail.libraries) {
             if (!isLibraryAllowedOnAndroid(lib)) continue
             val artifact = lib.downloads?.artifact
-            if (artifact != null && !isDesktopNativeName(lib.name, artifact.path)) {
+            if (artifact != null &&
+                artifact.url.isNotBlank() &&
+                !isDesktopNativeName(lib.name, artifact.path)
+            ) {
                 result.add(artifact)
             }
         }

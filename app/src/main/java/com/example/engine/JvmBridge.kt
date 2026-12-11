@@ -150,39 +150,39 @@ object JvmBridge {
         }
 
         if (resetLog) {
-            resetLatestLog(context, "=== LiteCraft Launch Log (${detail.id}) ===")
+            resetLatestLog(context, "=== kngoLauncher Launch Log (${detail.id}) ===")
         }
-        logBoth("[LiteCraft/CPU] Primary ABI: ${preflight.detectedPrimaryAbi} | Supported: ${preflight.supportedAbis.joinToString()} | 32-bit=${preflight.is32BitDevice}")
-        logBoth("[LiteCraft/Engine] Target MC: ${detail.id} (${detail.type}) | Runtime: ${runtime.displayName}")
-        logBoth("[LiteCraft/Engine] Renderer: ${settings.renderer.label} | LIBGL_ES=${spec.environment["LIBGL_ES"]} | ${width}x${height} | CompatFallback=$lowEndGpuCompatMode")
-        logBoth("[LiteCraft/Engine] MainClass: ${spec.mainClass}")
+        logBoth("[kngoLauncher/CPU] Primary ABI: ${preflight.detectedPrimaryAbi} | Supported: ${preflight.supportedAbis.joinToString()} | 32-bit=${preflight.is32BitDevice}")
+        logBoth("[kngoLauncher/Engine] Target MC: ${detail.id} (${detail.type}) | Runtime: ${runtime.displayName}")
+        logBoth("[kngoLauncher/Engine] Renderer: ${settings.renderer.label} | LIBGL_ES=${spec.environment["LIBGL_ES"]} | ${width}x${height} | CompatFallback=$lowEndGpuCompatMode")
+        logBoth("[kngoLauncher/Engine] MainClass: ${spec.mainClass}")
 
         if (!preflight.isReady) {
-            logBoth("[LiteCraft/PREFLIGHT] Cannot start JVM — missing required native binaries/JRE:")
+            logBoth("[kngoLauncher/PREFLIGHT] Cannot start JVM — missing required native binaries/JRE:")
             preflight.missingItems.forEach { missing ->
-                logBoth("[LiteCraft/MISSING] $missing")
+                logBoth("[kngoLauncher/MISSING] $missing")
             }
-            logBoth("[LiteCraft/HUD] Keeping :game SurfaceView & TouchControlOverlay active in safe preview mode.")
+            logBoth("[kngoLauncher/HUD] Keeping :game SurfaceView & TouchControlOverlay active in safe preview mode.")
             return -1
         }
 
         val jvmLib = preflight.jvmLibFile ?: run {
-            logBoth("[LiteCraft/PREFLIGHT] Missing libjvm.so after preflight.")
+            logBoth("[kngoLauncher/PREFLIGHT] Missing libjvm.so after preflight.")
             return -1
         }
         val gl4esLib = preflight.gl4esLibFile ?: run {
-            logBoth("[LiteCraft/PREFLIGHT] Missing renderer library ${settings.renderer.libName}.")
+            logBoth("[kngoLauncher/PREFLIGHT] Missing renderer library ${settings.renderer.libName}.")
             return -1
         }
         val logFile = latestLogFile(context).absolutePath
 
         spec.environment.forEach { (k, v) -> safeSetEnv(k, v) }
         val stdioRes = runCatching { nativeRedirectStdio(logFile) }.getOrElse { err ->
-            logBoth("[LiteCraft/JNI] nativeRedirectStdio failed: ${err.message}")
+            logBoth("[kngoLauncher/JNI] nativeRedirectStdio failed: ${err.message}")
             -1
         }
         if (stdioRes != 0) {
-            logBoth("[LiteCraft/JNI] Warning: stdio redirection returned $stdioRes")
+            logBoth("[kngoLauncher/JNI] Warning: stdio redirection returned $stdioRes")
         }
         safeCreateSurface(surface, width, height)
 
@@ -197,11 +197,11 @@ object JvmBridge {
                 gameArgs = spec.gameArgs.toTypedArray()
             )
         } catch (t: Throwable) {
-            logBoth("[LiteCraft/JNI] UnsatisfiedLinkError/native failure: ${t::class.java.simpleName}: ${t.message}")
+            logBoth("[kngoLauncher/JNI] UnsatisfiedLinkError/native failure: ${t::class.java.simpleName}: ${t.message}")
             -99
         }
         if (exitCode != 0) {
-            logBoth("[LiteCraft/JNI] nativeStartJvm exited with code $exitCode. Check latestlog.txt for dlerror()/JNI diagnostics.")
+            logBoth("[kngoLauncher/JNI] nativeStartJvm exited with code $exitCode. Check latestlog.txt for dlerror()/JNI diagnostics.")
         }
         return exitCode
     }

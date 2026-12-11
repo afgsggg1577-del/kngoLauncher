@@ -340,6 +340,6 @@ class PojavRuntimeFetcher(
             "https://api.github.com/repos/PojavLauncherTeam/PojavLauncher/releases/latest"
         private const val FALLBACK_POJAV_RELEASE_APK_URL =
             "https://github.com/PojavLauncherTeam/PojavLauncher/releases/latest/download/PojavLauncher.apk"
-        private const val USER_AGENT = "LiteCraft-Android-Launcher"
+        private const val USER_AGENT = "kngoLauncher-Android-Launcher"
     }
 }

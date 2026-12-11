@@ -71,7 +71,9 @@ class VersionAdapter(
                 isInstalled -> "READY"
                 else -> ""
             }
-            binding.root.alpha = if (isSelected) 1.0f else 0.90f
+            binding.rowRoot.setBackgroundResource(
+                if (isSelected) R.drawable.bg_card_selected else R.drawable.bg_card_surface
+            )
             binding.root.setOnClickListener { onClick(entry) }
         }
     }

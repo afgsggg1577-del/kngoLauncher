@@ -47,7 +47,8 @@ class AssetDownloader(
         onProgress: ((DownloadProgress) -> Unit)? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            if (entries.isEmpty()) {
+            val uniqueEntries = entries.distinctBy { it.destination.canonicalPath }
+            if (uniqueEntries.isEmpty()) {
                 val done = DownloadProgress(
                     isDownloading = false,
                     completedFiles = 1,
@@ -60,21 +61,21 @@ class AssetDownloader(
                 return@runCatching
             }
 
-            val totalBytes = entries.sumOf { it.expectedSize.coerceAtLeast(0L) }
+            val totalBytes = uniqueEntries.sumOf { it.expectedSize.coerceAtLeast(0L) }
             val nextIndex = AtomicInteger(0)
             val completedFiles = AtomicInteger(0)
             val downloadedBytes = AtomicLong(0L)
             val lastUiEmitMs = AtomicLong(0L)
             val startTimeMs = System.currentTimeMillis()
             val workerCount = maxConcurrentDownloads.coerceIn(1, DEFAULT_MAX_CONCURRENCY)
-                .coerceAtMost(entries.size)
+                .coerceAtMost(uniqueEntries.size)
 
             emitProgress(
                 DownloadProgress(
                     isDownloading = true,
-                    currentFileName = entries.first().label,
+                    currentFileName = uniqueEntries.first().label,
                     completedFiles = 0,
-                    totalFiles = entries.size,
+                    totalFiles = uniqueEntries.size,
                     downloadedBytes = 0L,
                     totalBytes = totalBytes,
                     statusMessage = phaseLabel
@@ -87,8 +88,8 @@ class AssetDownloader(
                     launch(Dispatchers.IO) {
                         while (true) {
                             val idx = nextIndex.getAndIncrement()
-                            if (idx >= entries.size) break
-                            val entry = entries[idx]
+                            if (idx >= uniqueEntries.size) break
+                            val entry = uniqueEntries[idx]
 
                             if (verifySha1(entry.destination, entry.expectedSha1)) {
                                 val existingLen = entry.destination.length()
@@ -96,12 +97,12 @@ class AssetDownloader(
                                 val doneNow = completedFiles.incrementAndGet()
                                 maybeEmitProgress(
                                     lastUiEmitMs = lastUiEmitMs,
-                                    force = doneNow == entries.size,
+                                    force = doneNow == uniqueEntries.size,
                                     state = DownloadProgress(
                                         isDownloading = true,
                                         currentFileName = entry.label,
                                         completedFiles = doneNow,
-                                        totalFiles = entries.size,
+                                        totalFiles = uniqueEntries.size,
                                         downloadedBytes = bytesNow,
                                         totalBytes = totalBytes.coerceAtLeast(bytesNow),
                                         speedBytesPerSec = computeSpeed(bytesNow, startTimeMs),
@@ -123,7 +124,7 @@ class AssetDownloader(
                                             isDownloading = true,
                                             currentFileName = entry.label,
                                             completedFiles = completedFiles.get(),
-                                            totalFiles = entries.size,
+                                            totalFiles = uniqueEntries.size,
                                             downloadedBytes = bytesNow,
                                             totalBytes = totalBytes.coerceAtLeast(bytesNow),
                                             speedBytesPerSec = computeSpeed(bytesNow, startTimeMs),
@@ -139,7 +140,7 @@ class AssetDownloader(
                                         isDownloading = true,
                                         currentFileName = entry.label,
                                         completedFiles = doneNow,
-                                        totalFiles = entries.size,
+                                        totalFiles = uniqueEntries.size,
                                         downloadedBytes = bytesNow,
                                         totalBytes = totalBytes.coerceAtLeast(bytesNow),
                                         speedBytesPerSec = computeSpeed(bytesNow, startTimeMs),
@@ -158,8 +159,8 @@ class AssetDownloader(
                 DownloadProgress(
                     isDownloading = false,
                     currentFileName = "",
-                    completedFiles = entries.size,
-                    totalFiles = entries.size,
+                    completedFiles = uniqueEntries.size,
+                    totalFiles = uniqueEntries.size,
                     downloadedBytes = finalBytes,
                     totalBytes = totalBytes.coerceAtLeast(finalBytes),
                     speedBytesPerSec = computeSpeed(finalBytes, startTimeMs),
@@ -193,7 +194,10 @@ class AssetDownloader(
         entry: DownloadEntry,
         onBytesDelta: (Long) -> Unit
     ) {
-        entry.destination.parentFile?.mkdirs()
+        if (entry.url.isBlank()) {
+            throw IOException("Empty download URL for ${entry.label}")
+        }
+        entry.destination.absoluteFile.parentFile?.mkdirs()
         val partFile = partFileFor(entry.destination)
         val existingOffset = if (partFile.exists()) partFile.length() else 0L
 
@@ -263,7 +267,7 @@ class AssetDownloader(
     }
 
     private fun partFileFor(destination: File): File =
-        File(destination.parentFile, "${destination.name}.part")
+        File(destination.absoluteFile.parentFile, "${destination.name}.part")
 
     private fun computeSpeed(bytesNow: Long, startTimeMs: Long): Long {
         val elapsedSec = ((System.currentTimeMillis() - startTimeMs) / 1000.0).coerceAtLeast(0.25)

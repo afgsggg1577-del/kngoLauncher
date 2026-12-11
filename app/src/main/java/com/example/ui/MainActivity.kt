@@ -1,15 +1,13 @@
 package com.example.ui
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
-import android.widget.SeekBar
-import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -21,20 +19,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.example.BuildConfig
 import com.example.ErrorCode
 import com.example.ErrorDialogManager
 import com.example.R
 import com.example.data.model.AccountModel
-import com.example.data.model.GcPreset
 import com.example.data.model.JvmRuntime
-import com.example.data.model.RendererBackend
 import com.example.data.model.VersionCategory
 import com.example.data.model.VersionDetail
 import com.example.databinding.ActivityMainBinding
 import com.example.engine.JavaRuntimeManager
 import com.example.engine.JvmBridge
-import com.example.engine.LaunchArgumentBuilder
 import com.example.engine.RuntimePreFlightResult
 import com.example.ui.game.GameActivity
 import kotlinx.coroutines.launch
@@ -56,9 +50,7 @@ class MainActivity : AppCompatActivity() {
         applyEdgeToEdgeInsets()
         setupVersionList()
         setupCategoryFilters()
-        setupSettingsPanel()
-        setupAccountPanel()
-        setupBottomTabs()
+        setupQuickModals()
         observeState()
         ErrorDialogManager.showPendingCrashIfAny(this)
     }
@@ -69,19 +61,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyEdgeToEdgeInsets() {
+        val initialTopPad = binding.topHeader.paddingTop
+        val initialBottomPad = binding.bottomActionBar.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { _, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             binding.topHeader.setPadding(
                 binding.topHeader.paddingLeft,
-                sysBars.top + 12,
+                initialTopPad + sysBars.top,
                 binding.topHeader.paddingRight,
                 binding.topHeader.paddingBottom
             )
-            binding.bottomTabBar.setPadding(
-                0,
-                6,
-                0,
-                sysBars.bottom + 6
+            binding.bottomActionBar.setPadding(
+                binding.bottomActionBar.paddingLeft,
+                binding.bottomActionBar.paddingTop,
+                binding.bottomActionBar.paddingRight,
+                initialBottomPad + sysBars.bottom
             )
             insets
         }
@@ -158,163 +152,16 @@ class MainActivity : AppCompatActivity() {
         binding.btnFilterAlpha.setOnClickListener { viewModel.setCategory(VersionCategory.OLD_ALPHA) }
     }
 
-    private fun setupSettingsPanel() {
-        val current = viewModel.settings.value
-        val totalDeviceMb = viewModel.getDeviceTotalRamMb()
-
-        // 512MB to 2048MB in 64MB steps -> 0..24
-        binding.seekRamAllocator.progress = ((current.allocatedRamMb - 512) / 64).coerceIn(0, 24)
-        updateRamLabels(current.allocatedRamMb, totalDeviceMb)
-
-        binding.seekRamAllocator.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val ramMb = 512 + (progress * 64)
-                updateRamLabels(ramMb, totalDeviceMb)
-                if (fromUser) {
-                    viewModel.updateSettings { it.copy(allocatedRamMb = ramMb) }
-                }
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-
-        when (current.gcPreset) {
-            GcPreset.LOW_RAM_G1GC -> binding.rbGcG1.isChecked = true
-            GcPreset.SHENANDOAH_LOW_LATENCY -> binding.rbGcShenandoah.isChecked = true
-            GcPreset.SERIAL_ULTRA_LOW -> binding.rbGcSerial.isChecked = true
-        }
-        binding.rgGcPreset.setOnCheckedChangeListener { _, checkedId ->
-            val preset = when (checkedId) {
-                R.id.rbGcShenandoah -> GcPreset.SHENANDOAH_LOW_LATENCY
-                R.id.rbGcSerial -> GcPreset.SERIAL_ULTRA_LOW
-                else -> GcPreset.LOW_RAM_G1GC
-            }
-            viewModel.updateSettings { it.copy(gcPreset = preset) }
-        }
-
-        when (current.renderer) {
-            RendererBackend.GL4ES -> binding.rbRendererGl4es.isChecked = true
-            RendererBackend.ANGLE -> binding.rbRendererAngle.isChecked = true
-            RendererBackend.ZINK -> binding.rbRendererZink.isChecked = true
-        }
-        binding.rgRenderer.setOnCheckedChangeListener { _, checkedId ->
-            val renderer = when (checkedId) {
-                R.id.rbRendererAngle -> RendererBackend.ANGLE
-                R.id.rbRendererZink -> RendererBackend.ZINK
-                else -> RendererBackend.GL4ES
-            }
-            viewModel.updateSettings { it.copy(renderer = renderer) }
-        }
-
-        binding.switchKillLauncher.isChecked = current.killLauncherOnLaunch
-        binding.switchKillLauncher.setOnCheckedChangeListener { _, checked ->
-            viewModel.updateSettings { it.copy(killLauncherOnLaunch = checked) }
-        }
-
-        binding.seekTouchOpacity.progress = ((current.controlOpacity - 0.25f) * 100f).toInt().coerceIn(0, 75)
-        binding.seekTouchOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val opacity = (25 + progress) / 100f
-                binding.tvOpacityLabel.text = "Touch Control Opacity: ${(opacity * 100).toInt()}%"
-                if (fromUser) viewModel.updateSettings { it.copy(controlOpacity = opacity) }
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-
-        binding.seekTouchScale.progress = ((current.controlScale - 0.75f) * 100f).toInt().coerceIn(0, 65)
-        binding.seekTouchScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val scale = (75 + progress) / 100f
-                binding.tvScaleLabel.text = "Touch Button Scale: ${(scale * 100).toInt()}%"
-                if (fromUser) viewModel.updateSettings { it.copy(controlScale = scale) }
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-
-        binding.etCustomJvmArgs.setText(current.customJvmArgs)
-        binding.etCustomJvmArgs.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                viewModel.updateSettings { it.copy(customJvmArgs = s?.toString().orEmpty()) }
-            }
-            override fun afterTextChanged(s: Editable?) = Unit
-        })
-
-        val runtimeManager = JavaRuntimeManager(this)
-        val versionBadge = "v${BuildConfig.VERSION_NAME}"
-        binding.tvAppVersionBadge.text = versionBadge
-        binding.tvAboutTitle.text = "About LiteCraft $versionBadge"
-        val archMode = if (runtimeManager.is32BitDevice()) "32-bit (use MC <= 1.16.5 / Java 8)" else "64-bit (Java 8 / 17 / 21)"
-        binding.tvAboutDeviceCompat.text =
-            "Version: ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n" +
-            "CPU ABI: ${runtimeManager.detectDeviceArch()} • $archMode\n" +
-            "Supported ABIs: ${runtimeManager.detectAllSupportedAbis().joinToString().ifBlank { "unknown" }}\n" +
-            "Android OS: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) • largeHeap=true"
-    }
-
-    private fun updateRamLabels(allocatedMb: Int, deviceRamMb: Int) {
-        binding.tvRamValue.text = "$allocatedMb MB"
-        val safeMax = (deviceRamMb * 0.60).toInt()
-        if (allocatedMb > safeMax) {
-            binding.tvRamWarning.text =
-                "Warning: $allocatedMb MB exceeds 60% of ${deviceRamMb}MB device RAM and may trigger Android LMK kills."
-            binding.tvRamWarning.setTextColor(ContextCompat.getColor(this, R.color.amber_snapshot))
-        } else {
-            binding.tvRamWarning.text =
-                "Safe for ${deviceRamMb}MB physical RAM (recommended ceiling ≤ ${safeMax}MB)."
-            binding.tvRamWarning.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-        }
-    }
-
-    private fun setupAccountPanel() {
+    private fun setupQuickModals() {
         binding.chipActiveAccount.setOnClickListener {
             AccountsBottomSheet.show(this, this, viewModel)
         }
-
-        binding.btnSaveOfflineProfile.setOnClickListener {
-            val username = binding.etOfflineUsername.text?.toString().orEmpty()
-            viewModel.activateOfflineProfile(username)
-                .onSuccess {
-                    Toast.makeText(this, "Offline profile '${it.username}' active", Toast.LENGTH_SHORT).show()
-                }
-                .onFailure { err ->
-                    ErrorDialogManager.showError(
-                        context = this,
-                        errorCode = ErrorCode.ERR_301,
-                        title = "Offline Profile Error",
-                        throwableOrMessage = err
-                    )
-                }
+        binding.chipRamSettings.setOnClickListener {
+            SettingsBottomSheet.show(this, this, viewModel)
         }
-
-        binding.btnStartMicrosoftAuth.setOnClickListener {
-            viewModel.startMicrosoftDeviceCodeLogin()
+        binding.btnOpenSettings.setOnClickListener {
+            SettingsBottomSheet.show(this, this, viewModel)
         }
-    }
-
-    private fun setupBottomTabs() {
-        binding.tabVersions.setOnClickListener { selectTab(0) }
-        binding.tabSettings.setOnClickListener { selectTab(1) }
-        binding.tabAccount.setOnClickListener { selectTab(2) }
-        selectTab(0)
-    }
-
-    private fun selectTab(index: Int) {
-        binding.panelVersions.visibility = if (index == 0) View.VISIBLE else View.GONE
-        binding.panelSettings.visibility = if (index == 1) View.VISIBLE else View.GONE
-        binding.panelAccount.visibility = if (index == 2) View.VISIBLE else View.GONE
-
-        val active = ContextCompat.getColor(this, R.color.emerald_primary)
-        val inactive = ContextCompat.getColor(this, R.color.text_secondary)
-
-        binding.ivTabVersions.setColorFilter(if (index == 0) active else inactive)
-        binding.tvTabVersions.setTextColor(if (index == 0) active else inactive)
-        binding.ivTabSettings.setColorFilter(if (index == 1) active else inactive)
-        binding.tvTabSettings.setTextColor(if (index == 1) active else inactive)
-        binding.ivTabAccount.setColorFilter(if (index == 2) active else inactive)
-        binding.tvTabAccount.setTextColor(if (index == 2) active else inactive)
     }
 
     private fun observeState() {
@@ -337,7 +184,7 @@ class MainActivity : AppCompatActivity() {
                                 val launcherMb = viewModel.getCurrentLauncherMemoryMb()
                                 val totalMb = viewModel.getDeviceTotalRamMb()
                                 binding.tvLauncherMemory.text =
-                                    "Launcher RAM: ${launcherMb}MB / ${totalMb}MB phone • ${state.allVersions.size} versions"
+                                    "RAM ${launcherMb}MB/${totalMb}MB • ${state.allVersions.size} versions"
                             }
 
                             is ManifestUiState.Error -> {
@@ -379,12 +226,8 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 launch {
-                    viewModel.settings.collect { settings ->
+                    viewModel.settings.collect {
                         updateHeroCard()
-                        val runtime = viewModel.resolveRuntimeForSelection()
-                        val is32Bit = JavaRuntimeManager(this@MainActivity).is32BitDevice()
-                        binding.tvJvmArgsPreview.text =
-                            LaunchArgumentBuilder.formatArgsPreview(settings, runtime, is32Bit)
                     }
                 }
 
@@ -403,10 +246,14 @@ class MainActivity : AppCompatActivity() {
                             binding.btnLaunchGame.isEnabled = true
                             if (progress.statusMessage.isNotBlank()) {
                                 binding.layoutDownloadProgress.visibility = View.VISIBLE
-                                binding.progressDownload.progress = if (progress.statusMessage.startsWith("Download failed")) 0 else 100
+                                val isErrorStatus = progress.statusMessage.contains("failed", ignoreCase = true) ||
+                                    progress.statusMessage.startsWith("[ERR-")
+                                binding.progressDownload.progress = if (isErrorStatus) 0 else 100
                                 binding.tvDownloadStatus.text = progress.statusMessage
                                 binding.tvDownloadPercent.text = ""
                                 binding.tvDownloadFileDetails.text = ""
+                            } else {
+                                binding.layoutDownloadProgress.visibility = View.GONE
                             }
                         }
                     }
@@ -414,59 +261,25 @@ class MainActivity : AppCompatActivity() {
 
                 launch {
                     viewModel.account.collect { acc ->
-                        binding.chipActiveAccount.text =
-                            if (acc.isMicrosoft) "MSA: ${acc.username}" else "Offline: ${acc.username}"
-                        binding.tvAccountTypeBadge.text =
-                            if (acc.isMicrosoft) "MICROSOFT VERIFIED" else "OFFLINE / LOCAL PROFILE"
-                        binding.tvAccountUsername.text = acc.username
-                        binding.tvAccountUuid.text = "UUID: ${acc.uuid}"
-                        if (binding.etOfflineUsername.text.isNullOrBlank() && !acc.isMicrosoft) {
-                            binding.etOfflineUsername.setText(acc.username)
-                        }
+                        binding.chipActiveAccount.text = acc.username
                     }
                 }
 
                 launch {
                     viewModel.msAuthState.collect { authState ->
                         when (authState) {
-                            is MsAuthUiState.Idle -> {
+                            is MsAuthUiState.Idle,
+                            is MsAuthUiState.RequestingCode,
+                            is MsAuthUiState.Verifying,
+                            is MsAuthUiState.Authenticated -> {
                                 lastShownAuthError = null
-                                binding.layoutMsDeviceCode.visibility = View.GONE
-                                binding.tvMsAuthStatus.visibility = View.GONE
-                            }
-
-                            is MsAuthUiState.RequestingCode -> {
-                                lastShownAuthError = null
-                                binding.tvMsAuthStatus.visibility = View.VISIBLE
-                                binding.tvMsAuthStatus.text = "Requesting Microsoft device code…"
                             }
 
                             is MsAuthUiState.WaitingForUser -> {
-                                binding.layoutMsDeviceCode.visibility = View.VISIBLE
-                                binding.tvMsDeviceCode.text = authState.prompt.userCode
-                                binding.tvMsCodeInstructions.text =
-                                    "Enter this code at ${authState.prompt.verificationUri}, then tap Complete Sign-In."
-                                binding.btnCompleteMicrosoftAuth.setOnClickListener {
-                                    viewModel.completeMicrosoftDeviceCodeLogin(authState.prompt.deviceCode)
-                                }
                                 openBrowserForDeviceCode(authState.prompt.verificationUri)
                             }
 
-                            is MsAuthUiState.Verifying -> {
-                                binding.tvMsAuthStatus.visibility = View.VISIBLE
-                                binding.tvMsAuthStatus.text = "Exchanging Xbox Live → XSTS → Minecraft token…"
-                            }
-
-                            is MsAuthUiState.Authenticated -> {
-                                lastShownAuthError = null
-                                binding.layoutMsDeviceCode.visibility = View.GONE
-                                binding.tvMsAuthStatus.visibility = View.VISIBLE
-                                binding.tvMsAuthStatus.text = "Signed in as ${authState.profile.username}"
-                            }
-
                             is MsAuthUiState.Failed -> {
-                                binding.tvMsAuthStatus.visibility = View.VISIBLE
-                                binding.tvMsAuthStatus.text = "[${authState.errorCode.code}] ${authState.error}"
                                 val key = "${authState.errorCode.code}:${authState.error}"
                                 if (lastShownAuthError != key) {
                                     lastShownAuthError = key
@@ -487,7 +300,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCategoryButtonStyles(selected: VersionCategory) {
         val activeColor = ContextCompat.getColor(this, R.color.emerald_primary)
+        val activeBg = ContextCompat.getColor(this, R.color.emerald_tint)
         val inactiveColor = ContextCompat.getColor(this, R.color.text_secondary)
+        val inactiveBg = ContextCompat.getColor(this, android.R.color.transparent)
+        val inactiveStroke = ContextCompat.getColor(this, R.color.bg_stroke)
+
         val pairs = listOf(
             binding.btnFilterAll to VersionCategory.ALL,
             binding.btnFilterRelease to VersionCategory.RELEASE,
@@ -496,7 +313,10 @@ class MainActivity : AppCompatActivity() {
             binding.btnFilterAlpha to VersionCategory.OLD_ALPHA
         )
         pairs.forEach { (btn, cat) ->
-            btn.setTextColor(if (cat == selected) activeColor else inactiveColor)
+            val isSelected = cat == selected
+            btn.setTextColor(if (isSelected) activeColor else inactiveColor)
+            btn.backgroundTintList = ColorStateList.valueOf(if (isSelected) activeBg else inactiveBg)
+            btn.strokeColor = ColorStateList.valueOf(if (isSelected) activeColor else inactiveStroke)
         }
     }
 
@@ -504,18 +324,27 @@ class MainActivity : AppCompatActivity() {
         val entry = viewModel.selectedVersion.value
         val settings = viewModel.settings.value
         val runtime = viewModel.resolveRuntimeForSelection()
+        binding.tvSelectedRuntimeBadge.text = if (settings.javaRuntimeOverride != null) {
+            "JRE ${runtime.majorVersion} (LOCKED)"
+        } else {
+            "JRE ${runtime.majorVersion}"
+        }
+        binding.chipRamSettings.text = "${settings.allocatedRamMb} MB"
+
         if (entry == null) {
             binding.tvSelectedVersionTitle.text = "Select a Minecraft version"
             binding.tvSelectedRuntimeInfo.text = "Loading Mojang manifest…"
             return
         }
+
         val installed = viewModel.repository.isVersionInstalled(entry.id)
         val is32BitIncompatible = JavaRuntimeManager(this).is32BitDevice() && runtime != JvmRuntime.JAVA_8
-        binding.tvSelectedVersionTitle.text = "${entry.id} (${entry.category.displayLabel})"
+        val resPct = (settings.resolutionScale * 100f).toInt()
+        binding.tvSelectedVersionTitle.text = "${entry.id} • ${entry.category.displayLabel}"
         binding.tvSelectedRuntimeInfo.text = if (is32BitIncompatible) {
-            "32-bit device: ${runtime.displayName} is 64-bit only — pick MC 1.16.5 or older (Java 8)"
+            "32-bit ABI: ${runtime.displayName} unsupported — pick MC ≤ 1.16.5 (JRE 8)"
         } else {
-            "${runtime.displayName} • ${settings.allocatedRamMb}MB RAM • ${settings.renderer.name}"
+            "${settings.renderer.name} • ${settings.gcPreset.name.replace('_', ' ')} • ${resPct}% Scale"
         }
         binding.btnLaunchGame.setText(if (installed) R.string.btn_launch_ready else R.string.btn_launch)
     }
@@ -545,8 +374,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         if (!preflight.isReady) {
-            // Write diagnostic details into latestlog.txt and DO NOT kill the launcher process
-            JvmBridge.resetLatestLog(this, "=== LiteCraft Pre-Launch Check Failed (${detail.id}) ===")
+            JvmBridge.resetLatestLog(this, "=== kngoLauncher Pre-Launch Check Failed (${detail.id}) ===")
             if (!runtimeFetchError.isNullOrBlank()) {
                 JvmBridge.appendLatestLog(this, "Auto-Fetch Error: $runtimeFetchError")
             }
@@ -583,7 +411,6 @@ class MainActivity : AppCompatActivity() {
         }
         startActivity(intent)
 
-        // Only reclaim launcher UI memory once pre-launch runtime checks succeeded
         if (killLauncher) {
             finishAndRemoveTask()
             binding.root.postDelayed({
@@ -623,7 +450,6 @@ class MainActivity : AppCompatActivity() {
             throwableOrMessage = report,
             neutralButtonLabel = "Open HUD Preview",
             onNeutralClick = {
-                // Launch GameActivity safely without killing MainActivity
                 startGameActivity(detail, runtime, account, killLauncher = false)
             }
         )

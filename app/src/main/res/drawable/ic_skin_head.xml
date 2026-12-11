@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <!-- Pixel-art voxel player head (flat dark slate + emerald visor accent) -->
+    <path
+        android:fillColor="#2A2E35"
+        android:pathData="M1,1h14v14h-14z" />
+    <path
+        android:fillColor="#3A281E"
+        android:pathData="M2,2h12v4h-12z" />
+    <path
+        android:fillColor="#C69473"
+        android:pathData="M2,6h12v8h-12z" />
+    <path
+        android:fillColor="#3A281E"
+        android:pathData="M2,6h2v2h-2zM12,6h2v2h-2z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3,8h2v2h-2zM11,8h2v2h-2z" />
+    <path
+        android:fillColor="#1BD96A"
+        android:pathData="M4,8h1v2h-1zM11,8h1v2h-1z" />
+    <path
+        android:fillColor="#9A664C"
+        android:pathData="M7,10h2v1h-2z" />
+    <path
+        android:fillColor="#5B3928"
+        android:pathData="M6,12h4v1h-4z" />
+</vector>

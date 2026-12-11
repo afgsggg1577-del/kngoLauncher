@@ -2,8 +2,8 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="@color/emerald_tint" />
-    <corners android:radius="20dp" />
+    <corners android:radius="100dp" />
     <stroke
         android:width="1dp"
-        android:color="@color/emerald_primary" />
+        android:color="@color/emerald_stroke" />
 </shape>

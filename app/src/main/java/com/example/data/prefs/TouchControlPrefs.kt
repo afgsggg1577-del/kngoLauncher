@@ -77,7 +77,7 @@ class TouchControlPrefs(context: Context) {
     private fun keyH(id: String) = "hud_${id}_h"
 
     companion object {
-        private const val PREFS_NAME = "litecraft_touch_hud"
+        private const val PREFS_NAME = "kngolauncher_touch_hud"
         private const val KEY_GLOBAL_OPACITY = "hud_global_opacity"
         private const val KEY_GLOBAL_SCALE = "hud_global_scale"
     }

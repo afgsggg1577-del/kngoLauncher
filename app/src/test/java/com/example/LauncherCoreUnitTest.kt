@@ -122,7 +122,7 @@ class LauncherCoreUnitTest {
         """.trimIndent()
 
         val moshi = Moshi.Builder().build()
-        val parsed = moshi.adapter(VersionManifestResponse::class.java).fromJson(sampleJson)!!
+        val parsed = requireNotNull(moshi.adapter(VersionManifestResponse::class.java).fromJson(sampleJson))
         assertEquals("1.21.4", parsed.latest.release)
         assertEquals(4, parsed.versions.size)
         assertEquals(VersionCategory.RELEASE, parsed.versions[0].category)
@@ -228,21 +228,17 @@ class LauncherCoreUnitTest {
             ]
         """.trimIndent()
 
-        val jre17Arm64 = fetcher.parseBestRuntimeAssetFromJson(releasesJson, JvmRuntime.JAVA_17, "arm64", "arm64-v8a")
-        assertNotNull(jre17Arm64)
-        assertEquals("jre17-arm64-20240101-release.tar.xz", jre17Arm64!!.fileName)
+        val jre17Arm64 = requireNotNull(fetcher.parseBestRuntimeAssetFromJson(releasesJson, JvmRuntime.JAVA_17, "arm64", "arm64-v8a"))
+        assertEquals("jre17-arm64-20240101-release.tar.xz", jre17Arm64.fileName)
 
-        val jre21X64 = fetcher.parseBestRuntimeAssetFromJson(releasesJson, JvmRuntime.JAVA_21, "x86_64", "x86_64")
-        assertNotNull(jre21X64)
-        assertEquals("jre21-x86_64-20240601-release.tar.xz", jre21X64!!.fileName)
+        val jre21X64 = requireNotNull(fetcher.parseBestRuntimeAssetFromJson(releasesJson, JvmRuntime.JAVA_21, "x86_64", "x86_64"))
+        assertEquals("jre21-x86_64-20240601-release.tar.xz", jre21X64.fileName)
 
-        val jre8Arm32 = fetcher.parseBestRuntimeAssetFromJson(releasesJson, JvmRuntime.JAVA_8, "arm32", "armeabi-v7a")
-        assertNotNull(jre8Arm32)
-        assertEquals("jre8-arm-20240101-release.tar.xz", jre8Arm32!!.fileName)
+        val jre8Arm32 = requireNotNull(fetcher.parseBestRuntimeAssetFromJson(releasesJson, JvmRuntime.JAVA_8, "arm32", "armeabi-v7a"))
+        assertEquals("jre8-arm-20240101-release.tar.xz", jre8Arm32.fileName)
 
-        val jre8X86 = fetcher.parseBestRuntimeAssetFromJson(releasesJson, JvmRuntime.JAVA_8, "x86", "x86")
-        assertNotNull(jre8X86)
-        assertEquals("jre8-x86-20240101-release.tar.xz", jre8X86!!.fileName)
+        val jre8X86 = requireNotNull(fetcher.parseBestRuntimeAssetFromJson(releasesJson, JvmRuntime.JAVA_8, "x86", "x86"))
+        assertEquals("jre8-x86-20240101-release.tar.xz", jre8X86.fileName)
 
         // 32-bit device requesting Java 21 or Java 17 cleanly falls back to Java 8 with user notice
         val j21On32Bit = fetcher.resolveFromJsonWith32BitFallback(releasesJson, JvmRuntime.JAVA_21, "armeabi-v7a")
@@ -280,9 +276,8 @@ class LauncherCoreUnitTest {
               ]
             }
         """.trimIndent()
-        val nativesDesc = fetcher.parsePojavReleaseAssetFromJson(pojavReleaseJson, "armeabi-v7a")
-        assertNotNull(nativesDesc)
-        assertEquals("PojavLauncher-universal.apk", nativesDesc!!.assetName)
+        val nativesDesc = requireNotNull(fetcher.parsePojavReleaseAssetFromJson(pojavReleaseJson, "armeabi-v7a"))
+        assertEquals("PojavLauncher-universal.apk", nativesDesc.assetName)
 
         assertTrue(JavaRuntimeManager.REQUIRED_POJAV_NATIVES.contains("libgl4es_114.so"))
         assertTrue(JavaRuntimeManager.REQUIRED_POJAV_NATIVES.contains("liblwjgl.so"))
@@ -314,10 +309,10 @@ class LauncherCoreUnitTest {
     @Test
     fun `asset downloader bounded worker pool verifies existing sha1 files cleanly`() = kotlinx.coroutines.test.runTest {
         val downloader = com.example.engine.AssetDownloader(OkHttpClient(), maxConcurrentDownloads = 4)
-        val tempDir = java.nio.file.Files.createTempDirectory("litecraft_dl_test").toFile()
+        val tempDir = java.nio.file.Files.createTempDirectory("kngolauncher_dl_test").toFile()
         try {
             val sampleFile = File(tempDir, "sample.txt")
-            val content = "litecraft-sha1-check".toByteArray()
+            val content = "kngolauncher-sha1-check".toByteArray()
             sampleFile.writeBytes(content)
             val digest = java.security.MessageDigest.getInstance("SHA-1")
                 .digest(content)
@@ -409,5 +404,24 @@ class LauncherCoreUnitTest {
         val parsed = ErrorDialogManager.parseCrashReportJson(json)
         assertNotNull(parsed)
         assertEquals(record, parsed)
+    }
+
+    @Test
+    fun `launcher settings supports resolution scale and java override defaults`() {
+        val defaults = LauncherSettings(
+            allocatedRamMb = 1536,
+            gcPreset = GcPreset.LOW_RAM_G1GC,
+            renderer = RendererBackend.GL4ES,
+            killLauncherOnLaunch = true,
+            customJvmArgs = "",
+            controlOpacity = 0.72f,
+            controlScale = 1.0f
+        )
+        assertEquals(1.0f, defaults.resolutionScale, 0.001f)
+        assertEquals(null, defaults.javaRuntimeOverride)
+
+        val custom = defaults.copy(resolutionScale = 0.75f, javaRuntimeOverride = JvmRuntime.JAVA_17)
+        assertEquals(0.75f, custom.resolutionScale, 0.001f)
+        assertEquals(JvmRuntime.JAVA_17, custom.javaRuntimeOverride)
     }
 }

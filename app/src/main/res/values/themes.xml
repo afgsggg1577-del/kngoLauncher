@@ -1,17 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.LiteCraft" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.KngoLauncher" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/emerald_primary</item>
         <item name="colorOnPrimary">@color/text_on_emerald</item>
         <item name="colorSurface">@color/bg_surface</item>
         <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorSurfaceVariant">@color/bg_surface_elevated</item>
+        <item name="colorOutline">@color/bg_stroke</item>
         <item name="android:windowBackground">@color/bg_obsidian</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.KngoLauncher.BottomSheet</item>
     </style>
 
-    <style name="Theme.LiteCraft.Fullscreen" parent="Theme.LiteCraft">
+    <style name="Theme.KngoLauncher.Fullscreen" parent="Theme.KngoLauncher">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+
+    <style name="ThemeOverlay.KngoLauncher.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.KngoLauncher.BottomSheet</item>
+    </style>
+
+    <style name="Widget.KngoLauncher.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">@color/bg_surface</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.KngoLauncher.TopSheet</item>
+    </style>
+
+    <style name="ShapeAppearance.KngoLauncher.TopSheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">16dp</item>
+        <item name="cornerSizeTopRight">16dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
     </style>
 </resources>

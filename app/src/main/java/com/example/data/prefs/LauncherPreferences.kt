@@ -3,6 +3,7 @@ package com.example.data.prefs
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.model.GcPreset
+import com.example.data.model.JvmRuntime
 import com.example.data.model.LauncherSettings
 import com.example.data.model.RendererBackend
 
@@ -36,6 +37,10 @@ class LauncherPreferences(context: Context) {
         val rendererName = prefs.getString(KEY_RENDERER, RendererBackend.GL4ES.name)
         val renderer = runCatching { RendererBackend.valueOf(rendererName ?: "") }
             .getOrDefault(RendererBackend.GL4ES)
+        val javaOverrideName = prefs.getString(KEY_JAVA_OVERRIDE, null)
+        val javaOverride = javaOverrideName?.let { name ->
+            runCatching { JvmRuntime.valueOf(name) }.getOrNull()
+        }
         return LauncherSettings(
             allocatedRamMb = ramMb,
             gcPreset = gcPreset,
@@ -43,7 +48,9 @@ class LauncherPreferences(context: Context) {
             killLauncherOnLaunch = prefs.getBoolean(KEY_KILL_LAUNCHER, true),
             customJvmArgs = prefs.getString(KEY_CUSTOM_JVM_ARGS, "") ?: "",
             controlOpacity = prefs.getFloat(KEY_CONTROL_OPACITY, 0.72f),
-            controlScale = prefs.getFloat(KEY_CONTROL_SCALE, 1.0f)
+            controlScale = prefs.getFloat(KEY_CONTROL_SCALE, 1.0f),
+            resolutionScale = prefs.getFloat(KEY_RESOLUTION_SCALE, 1.0f).coerceIn(0.50f, 1.0f),
+            javaRuntimeOverride = javaOverride
         )
     }
 
@@ -56,6 +63,8 @@ class LauncherPreferences(context: Context) {
             .putString(KEY_CUSTOM_JVM_ARGS, settings.customJvmArgs.trim())
             .putFloat(KEY_CONTROL_OPACITY, settings.controlOpacity.coerceIn(0.25f, 1.0f))
             .putFloat(KEY_CONTROL_SCALE, settings.controlScale.coerceIn(0.75f, 1.4f))
+            .putFloat(KEY_RESOLUTION_SCALE, settings.resolutionScale.coerceIn(0.50f, 1.0f))
+            .putString(KEY_JAVA_OVERRIDE, settings.javaRuntimeOverride?.name)
             .apply()
     }
 
@@ -81,7 +90,7 @@ class LauncherPreferences(context: Context) {
     }
 
     companion object {
-        private const val PREFS_NAME = "litecraft_prefs"
+        private const val PREFS_NAME = "kngolauncher_prefs"
         private const val KEY_SELECTED_VERSION = "selected_version"
         private const val KEY_RAM_MB = "ram_mb"
         private const val KEY_GC_PRESET = "gc_preset"
@@ -90,5 +99,7 @@ class LauncherPreferences(context: Context) {
         private const val KEY_CUSTOM_JVM_ARGS = "custom_jvm_args"
         private const val KEY_CONTROL_OPACITY = "control_opacity"
         private const val KEY_CONTROL_SCALE = "control_scale"
+        private const val KEY_RESOLUTION_SCALE = "resolution_scale"
+        private const val KEY_JAVA_OVERRIDE = "java_runtime_override"
     }
 }

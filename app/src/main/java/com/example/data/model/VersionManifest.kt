@@ -49,8 +49,8 @@ data class VersionEntry(
 @JsonClass(generateAdapter = true)
 data class VersionDetail(
     val id: String,
-    val type: String,
-    val mainClass: String,
+    val type: String = "release",
+    val mainClass: String = "net.minecraft.client.main.Main",
     val assets: String? = null,
     val assetIndex: AssetIndexInfo? = null,
     val downloads: VersionDownloads? = null,

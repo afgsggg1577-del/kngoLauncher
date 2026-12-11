@@ -40,7 +40,7 @@ object LaunchArgumentBuilder {
         runtime: JvmRuntime,
         windowWidth: Int = 1280,
         windowHeight: Int = 720,
-        userHomePath: String = "/data/user/0/litecraft",
+        userHomePath: String = "/data/user/0/kngolauncher",
         is32Bit: Boolean = false
     ): List<String> {
         val args = mutableListOf<String>()

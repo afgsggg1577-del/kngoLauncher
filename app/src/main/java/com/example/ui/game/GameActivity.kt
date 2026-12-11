@@ -51,6 +51,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private val logBuffer = StringBuilder()
     private val jvmStarted = AtomicBoolean(false)
+    private val jvmProcessActive = AtomicBoolean(false)
     @Volatile
     private var surfaceActive = false
 
@@ -67,7 +68,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (JvmBridge.isNativeBridgeLoaded()) {
+                if (jvmProcessActive.get() && JvmBridge.isNativeBridgeLoaded()) {
                     JvmBridge.sendKeyEvent(GlfwKeys.GLFW_KEY_ESCAPE, true)
                     JvmBridge.sendKeyEvent(GlfwKeys.GLFW_KEY_ESCAPE, false)
                     appendLog("[Input] Sent ESC key to JVM")
@@ -87,11 +88,13 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         val runtimeName = intent.getStringExtra(EXTRA_RUNTIME_NAME) ?: JvmRuntime.JAVA_21.name
         runtime = runCatching { JvmRuntime.valueOf(runtimeName) }.getOrDefault(JvmRuntime.JAVA_21)
 
-        settings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getSerializableExtra(EXTRA_SETTINGS, LauncherSettings::class.java)
-        } else {
-            intent.getSerializableExtra(EXTRA_SETTINGS) as? LauncherSettings
-        } ?: LauncherSettings(
+        settings = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getSerializableExtra(EXTRA_SETTINGS, LauncherSettings::class.java)
+            } else {
+                intent.getSerializableExtra(EXTRA_SETTINGS) as? LauncherSettings
+            }
+        }.getOrNull() ?: LauncherSettings(
             allocatedRamMb = 1024,
             gcPreset = GcPreset.LOW_RAM_G1GC,
             renderer = RendererBackend.GL4ES,
@@ -101,11 +104,13 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             controlScale = 1.0f
         )
 
-        account = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getSerializableExtra(EXTRA_ACCOUNT, AccountModel::class.java)
-        } else {
-            intent.getSerializableExtra(EXTRA_ACCOUNT) as? AccountModel
-        } ?: AccountModel(
+        account = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getSerializableExtra(EXTRA_ACCOUNT, AccountModel::class.java)
+            } else {
+                intent.getSerializableExtra(EXTRA_ACCOUNT) as? AccountModel
+            }
+        }.getOrNull() ?: AccountModel(
             id = "offline_default",
             username = "Player",
             uuid = "00000000-0000-0000-0000-000000000000",
@@ -240,9 +245,9 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             rendererLibName = settings.renderer.libName
         )
 
-        thread(name = "LiteCraft-JVM-Thread") {
+        thread(name = "kngoLauncher-JVM-Thread") {
             try {
-                JvmBridge.resetLatestLog(applicationContext, "=== LiteCraft Launch Log (${detail.id}) ===")
+                JvmBridge.resetLatestLog(applicationContext, "=== kngoLauncher Launch Log (${detail.id}) ===")
                 fun logBoth(line: String) {
                     JvmBridge.appendLatestLog(applicationContext, line)
                     appendLog(line)
@@ -281,7 +286,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                         }
                     }
                     val errorCode = classifyPreflightOrLoadFailure(preflight, nativeLoadResult)
-                    logBoth("[LiteCraft/HALT/${errorCode.code}] Halting JVM launch safely (keeping HUD active).")
+                    logBoth("[kngoLauncher/HALT/${errorCode.code}] Halting JVM launch safely (keeping HUD active).")
                     reportGameErrorCrossProcess(
                         errorCode = errorCode,
                         title = "JVM Launch Halted (Safe Preview)",
@@ -290,27 +295,42 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     return@thread
                 }
 
+                val resScale = settings.resolutionScale.coerceIn(0.50f, 1.0f)
+                val scaledWidth = (width * resScale).toInt().coerceAtLeast(480)
+                val scaledHeight = (height * resScale).toInt().coerceAtLeast(270)
+                if (resScale < 0.99f) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && surfaceActive) {
+                            runCatching { holder.setFixedSize(scaledWidth, scaledHeight) }
+                        }
+                    }
+                }
                 val initialSurface = if (surfaceActive && holder.surface?.isValid == true) holder.surface else null
                 val (initW, initH) = if (lowEndCompatForced) {
                     computeLowEndFallbackResolution(width, height)
                 } else {
-                    width to height
+                    scaledWidth to scaledHeight
                 }
 
-                var exitCode = JvmBridge.launchWithDiagnostics(
-                    context = applicationContext,
-                    detail = detail,
-                    settings = settings,
-                    account = account,
-                    runtime = runtime,
-                    surface = initialSurface,
-                    width = initW,
-                    height = initH,
-                    resetLog = false,
-                    libGlEsOverride = if (lowEndCompatForced) "2" else null,
-                    lowEndGpuCompatMode = lowEndCompatForced,
-                    onLog = { line -> appendLog(line) }
-                )
+                jvmProcessActive.set(true)
+                var exitCode = try {
+                    JvmBridge.launchWithDiagnostics(
+                        context = applicationContext,
+                        detail = detail,
+                        settings = settings,
+                        account = account,
+                        runtime = runtime,
+                        surface = initialSurface,
+                        width = initW,
+                        height = initH,
+                        resetLog = false,
+                        libGlEsOverride = if (lowEndCompatForced) "2" else null,
+                        lowEndGpuCompatMode = lowEndCompatForced,
+                        onLog = { line -> appendLog(line) }
+                    )
+                } finally {
+                    jvmProcessActive.set(false)
+                }
 
                 // Low-end GPU fallback: if GL4ES fails on older GPUs, retry with LIBGL_ES=2 and 75% resolution
                 if (exitCode != 0 && settings.renderer == RendererBackend.GL4ES && !lowEndCompatForced) {
@@ -328,20 +348,25 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     }
 
                     val retrySurface = if (surfaceActive && holder.surface?.isValid == true) holder.surface else null
-                    exitCode = JvmBridge.launchWithDiagnostics(
-                        context = applicationContext,
-                        detail = detail,
-                        settings = settings,
-                        account = account,
-                        runtime = runtime,
-                        surface = retrySurface,
-                        width = fallbackWidth,
-                        height = fallbackHeight,
-                        resetLog = false,
-                        libGlEsOverride = "2",
-                        lowEndGpuCompatMode = true,
-                        onLog = { line -> appendLog(line) }
-                    )
+                    jvmProcessActive.set(true)
+                    exitCode = try {
+                        JvmBridge.launchWithDiagnostics(
+                            context = applicationContext,
+                            detail = detail,
+                            settings = settings,
+                            account = account,
+                            runtime = runtime,
+                            surface = retrySurface,
+                            width = fallbackWidth,
+                            height = fallbackHeight,
+                            resetLog = false,
+                            libGlEsOverride = "2",
+                            lowEndGpuCompatMode = true,
+                            onLog = { line -> appendLog(line) }
+                        )
+                    } finally {
+                        jvmProcessActive.set(false)
+                    }
                 }
 
                 if (exitCode != 0) {
@@ -541,7 +566,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     textAlign = Paint.Align.CENTER
                 }
                 canvas.drawText(
-                    "LiteCraft :game Surface (${width}x${height})",
+                    "kngoLauncher :game Surface (${width}x${height})",
                     width / 2f,
                     height / 2f - 16f,
                     titlePaint

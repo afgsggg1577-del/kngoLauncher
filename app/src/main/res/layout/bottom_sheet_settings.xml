@@ -1,0 +1,563 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/bg_surface">
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="18dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="24dp">
+
+        <!-- Drag Handle -->
+        <View
+            android:id="@+id/viewSheetHandle"
+            android:layout_width="36dp"
+            android:layout_height="4dp"
+            android:background="@drawable/bg_pill_neutral"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- Header -->
+        <TextView
+            android:id="@+id/tvSettingsSheetTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/label_settings_title"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            app:layout_constraintEnd_toStartOf="@id/btnCloseSettingsDialog"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/viewSheetHandle" />
+
+        <TextView
+            android:id="@+id/btnCloseSettingsDialog"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="Done"
+            android:textColor="@color/emerald_primary"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            app:layout_constraintBottom_toBottomOf="@id/tvSettingsSheetTitle"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="@id/tvSettingsSheetTitle" />
+
+        <!-- 1. JVM RAM Allocation Card -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardRamAllocator"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_elevated_box"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/tvSettingsSheetTitle">
+
+            <TextView
+                android:id="@+id/tvRamTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.06"
+                android:text="JVM HEAP RAM ALLOCATION"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toStartOf="@id/tvRamValue"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvRamValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="1024 MB"
+                android:textColor="@color/emerald_primary"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:layout_constraintBaseline_toBaselineOf="@id/tvRamTitle"
+                app:layout_constraintEnd_toEndOf="parent" />
+
+            <SeekBar
+                android:id="@+id/seekRamAllocator"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:max="24"
+                android:progressBackgroundTint="@color/bg_stroke"
+                android:progressTint="@color/emerald_primary"
+                android:thumbTint="@color/emerald_primary"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvRamTitle" />
+
+            <TextView
+                android:id="@+id/tvRamWarning"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/seekRamAllocator" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <!-- 2. Resolution Scale Card -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardResolutionScale"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_elevated_box"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardRamAllocator">
+
+            <TextView
+                android:id="@+id/tvResolutionTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.06"
+                android:text="RESOLUTION SCALE (GPU FILLRATE)"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toStartOf="@id/tvResolutionScaleValue"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvResolutionScaleValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="100%"
+                android:textColor="@color/emerald_primary"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:layout_constraintBaseline_toBaselineOf="@id/tvResolutionTitle"
+                app:layout_constraintEnd_toEndOf="parent" />
+
+            <SeekBar
+                android:id="@+id/seekResolutionScale"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:max="10"
+                android:progressBackgroundTint="@color/bg_stroke"
+                android:progressTint="@color/emerald_primary"
+                android:thumbTint="@color/emerald_primary"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvResolutionTitle" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Lower to 75% on 2GB–3GB devices for smoother OpenGL ES frame rates"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/seekResolutionScale" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <!-- 3. Java Runtime Selector Card -->
+        <LinearLayout
+            android:id="@+id/cardJavaRuntime"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_elevated_box"
+            android:orientation="vertical"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardResolutionScale">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.06"
+                android:text="JAVA RUNTIME SELECTOR"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/rgJavaOverride"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp">
+
+                <RadioButton
+                    android:id="@+id/rbJavaAuto"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Auto (Match Version JSON Requirement)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+
+                <RadioButton
+                    android:id="@+id/rbJava8"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Force JRE 8 (32-bit / MC ≤ 1.16.5)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+
+                <RadioButton
+                    android:id="@+id/rbJava17"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Force JRE 17 (MC 1.17 – 1.20.4)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+
+                <RadioButton
+                    android:id="@+id/rbJava21"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Force JRE 21 (MC 1.20.5+ / Latest)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+            </RadioGroup>
+        </LinearLayout>
+
+        <!-- 4. Garbage Collector Tuning Card -->
+        <LinearLayout
+            android:id="@+id/cardGcPreset"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_elevated_box"
+            android:orientation="vertical"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardJavaRuntime">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.06"
+                android:text="GARBAGE COLLECTOR TUNING"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/rgGcPreset"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp">
+
+                <RadioButton
+                    android:id="@+id/rbGcG1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Low-RAM G1GC (2GB–4GB Recommended)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+
+                <RadioButton
+                    android:id="@+id/rbGcShenandoah"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Shenandoah Compact (4GB+ / JRE 17+)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+
+                <RadioButton
+                    android:id="@+id/rbGcSerial"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="SerialGC (512MB–768MB / Old Beta)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+            </RadioGroup>
+        </LinearLayout>
+
+        <!-- 5. Graphics Translation Layer Card -->
+        <LinearLayout
+            android:id="@+id/cardRenderer"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_elevated_box"
+            android:orientation="vertical"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardGcPreset">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.06"
+                android:text="GRAPHICS TRANSLATION LAYER"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/rgRenderer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp">
+
+                <RadioButton
+                    android:id="@+id/rbRendererGl4es"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="GL4ES (OpenGL 2.1 → GLES 2/3, Fastest)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+
+                <RadioButton
+                    android:id="@+id/rbRendererAngle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="ANGLE (OpenGL → Vulkan / GLES 3)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+
+                <RadioButton
+                    android:id="@+id/rbRendererZink"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Zink (Mesa Vulkan Direct)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+            </RadioGroup>
+        </LinearLayout>
+
+        <!-- 6. Memory Reclaim & Touch HUD Tuning -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardHudAndMemory"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_elevated_box"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardRenderer">
+
+            <TextView
+                android:id="@+id/tvKillLauncherTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="@string/kill_launcher_title"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toStartOf="@id/switchKillLauncher"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvKillLauncherDesc"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:layout_marginEnd="10dp"
+                android:text="@string/kill_launcher_desc"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                app:layout_constraintEnd_toStartOf="@id/switchKillLauncher"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvKillLauncherTitle" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchKillLauncher"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                app:layout_constraintBottom_toBottomOf="@id/tvKillLauncherDesc"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="@id/tvKillLauncherTitle"
+                app:thumbTint="@color/emerald_primary" />
+
+            <TextView
+                android:id="@+id/tvOpacityLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:fontFamily="monospace"
+                android:text="@string/touch_opacity_title"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvKillLauncherDesc" />
+
+            <SeekBar
+                android:id="@+id/seekTouchOpacity"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:max="75"
+                android:progressBackgroundTint="@color/bg_stroke"
+                android:progressTint="@color/emerald_primary"
+                android:thumbTint="@color/emerald_primary"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvOpacityLabel" />
+
+            <TextView
+                android:id="@+id/tvScaleLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:fontFamily="monospace"
+                android:text="@string/touch_scale_title"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/seekTouchOpacity" />
+
+            <SeekBar
+                android:id="@+id/seekTouchScale"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:max="65"
+                android:progressBackgroundTint="@color/bg_stroke"
+                android:progressTint="@color/emerald_primary"
+                android:thumbTint="@color/emerald_primary"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvScaleLabel" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <!-- 7. Custom JVM Flags & Live Preview -->
+        <LinearLayout
+            android:id="@+id/cardJvmArgs"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_elevated_box"
+            android:orientation="vertical"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardHudAndMemory">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.06"
+                android:text="EXTRA JVM ARGUMENTS"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/etCustomJvmArgs"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_card_surface"
+                android:fontFamily="monospace"
+                android:hint="@string/custom_jvm_hint"
+                android:inputType="textNoSuggestions"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:letterSpacing="0.06"
+                android:text="@string/jvm_preview_title"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvJvmArgsPreview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_card_surface"
+                android:fontFamily="monospace"
+                android:padding="10dp"
+                android:textColor="@color/emerald_primary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- 8. About kngoLauncher v2.0 Beta Diagnostics -->
+        <LinearLayout
+            android:id="@+id/cardAbout"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_elevated_box"
+            android:orientation="vertical"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardJvmArgs">
+
+            <TextView
+                android:id="@+id/tvAboutTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/about_title"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvAboutDeviceCompat"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</androidx.core.widget.NestedScrollView>

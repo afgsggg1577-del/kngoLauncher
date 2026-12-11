@@ -69,7 +69,9 @@ data class LauncherSettings(
     val killLauncherOnLaunch: Boolean,
     val customJvmArgs: String,
     val controlOpacity: Float,
-    val controlScale: Float
+    val controlScale: Float,
+    val resolutionScale: Float = 1.0f,
+    val javaRuntimeOverride: JvmRuntime? = null
 ) : Serializable
 
 data class DownloadProgress(

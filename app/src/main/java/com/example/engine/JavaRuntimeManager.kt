@@ -444,6 +444,11 @@ class JavaRuntimeManager(private val context: Context) {
         val abiPrefix = "lib/$abiFolder/"
         val buffer = ByteArray(16 * 1024)
 
+        val canonicalPrefix = if (canonicalRoot.endsWith(File.separator)) {
+            canonicalRoot
+        } else {
+            canonicalRoot + File.separator
+        }
         ZipInputStream(BufferedInputStream(FileInputStream(bundleArchive))).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
@@ -453,7 +458,7 @@ class JavaRuntimeManager(private val context: Context) {
                     val matchesAbi = entryName.startsWith(abiPrefix) || !entryName.contains("lib/")
                     if (matchesAbi && fileName in REQUIRED_POJAV_NATIVES) {
                         val outFile = File(destDir, fileName)
-                        if (!outFile.canonicalPath.startsWith(canonicalRoot)) {
+                        if (!outFile.canonicalPath.startsWith(canonicalPrefix)) {
                             throw SecurityException("Blocked native lib traversal: $entryName")
                         }
                         outFile.parentFile?.mkdirs()
@@ -546,12 +551,18 @@ class JavaRuntimeManager(private val context: Context) {
 
     private fun extractZip(archive: File, targetDir: File) {
         val canonicalRoot = targetDir.canonicalPath
+        val canonicalPrefix = if (canonicalRoot.endsWith(File.separator)) {
+            canonicalRoot
+        } else {
+            canonicalRoot + File.separator
+        }
         val buffer = ByteArray(16 * 1024)
         ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
                 val outFile = File(targetDir, entry.name)
-                if (!outFile.canonicalPath.startsWith(canonicalRoot)) {
+                val outCanonical = outFile.canonicalPath
+                if (outCanonical != canonicalRoot && !outCanonical.startsWith(canonicalPrefix)) {
                     throw SecurityException("Blocked zip path traversal: ${entry.name}")
                 }
                 if (entry.isDirectory) {
@@ -592,16 +603,22 @@ class JavaRuntimeManager(private val context: Context) {
     private fun extractTarInputStream(input: InputStream, targetDir: File) {
         targetDir.mkdirs()
         val canonicalRoot = targetDir.canonicalPath
+        val canonicalPrefix = if (canonicalRoot.endsWith(File.separator)) {
+            canonicalRoot
+        } else {
+            canonicalRoot + File.separator
+        }
         val buffer = ByteArray(16 * 1024)
 
         TarArchiveInputStream(input).use { tais ->
             while (true) {
                 val entry = tais.nextEntry ?: break
                 val cleanName = entry.name.removePrefix("./").trimStart('/')
-                if (cleanName.isBlank()) continue
+                if (cleanName.isBlank() || cleanName == ".") continue
 
                 val outFile = File(targetDir, cleanName)
-                if (!outFile.canonicalPath.startsWith(canonicalRoot)) {
+                val outCanonical = outFile.canonicalPath
+                if (outCanonical != canonicalRoot && !outCanonical.startsWith(canonicalPrefix)) {
                     throw SecurityException("Blocked tar path traversal: ${entry.name}")
                 }
 
@@ -610,10 +627,12 @@ class JavaRuntimeManager(private val context: Context) {
                         outFile.mkdirs()
                     }
                     entry.isSymbolicLink -> {
-                        outFile.parentFile?.mkdirs()
-                        if (outFile.exists()) outFile.delete()
-                        runCatching {
-                            Os.symlink(entry.linkName, outFile.absolutePath)
+                        if (entry.linkName.isNotBlank()) {
+                            outFile.parentFile?.mkdirs()
+                            if (outFile.exists()) outFile.delete()
+                            runCatching {
+                                Os.symlink(entry.linkName, outFile.absolutePath)
+                            }
                         }
                     }
                     else -> {

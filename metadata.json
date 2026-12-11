@@ -1,5 +1,5 @@
 {
-  "name": "LiteCraft",
+  "name": "kngoLauncher",
   "description": "Ultra-lightweight open-source Minecraft Java Edition launcher optimized for low-end 2GB to 4GB RAM Android devices.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

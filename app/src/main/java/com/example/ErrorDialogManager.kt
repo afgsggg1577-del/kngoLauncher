@@ -53,9 +53,10 @@ data class CrashReportRecord(
 )
 
 /**
- * Global Crash & Error Reporting Dialog Manager with one-tap "Copy Error" (نسخ الخطأ),
- * structured error codes (`ERR-101`..`ERR-999`), full device/RAM diagnostics,
- * `latestlog.txt` tail capture, and cross-process (`:game` -> `:launcher`) `last_crash.json` persistence.
+ * Global Crash & Error Reporting Dialog Manager for kngoLauncher v2.0 with one-tap
+ * "Copy Error" (نسخ الخطأ), structured error codes (`ERR-101`..`ERR-999`), full device/RAM
+ * diagnostics, `latestlog.txt` tail capture, and cross-process (`:game` -> `:launcher`)
+ * `last_crash.json` persistence.
  */
 object ErrorDialogManager {
 
@@ -121,29 +122,33 @@ object ErrorDialogManager {
 
             val paddingPx = TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP,
-                16f,
+                14f,
                 context.resources.displayMetrics
             ).toInt()
 
             val textView = TextView(context).apply {
                 text = reportText
                 typeface = Typeface.MONOSPACE
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTextIsSelectable(true)
-                setPadding(paddingPx, paddingPx / 2, paddingPx, paddingPx / 2)
-                setTextColor(0xFFE6EDF3.toInt())
+                setPadding(paddingPx, paddingPx, paddingPx, paddingPx)
+                setTextColor(0xFFF1F3F5.toInt())
             }
 
             val scrollView = ScrollView(context).apply {
+                setBackgroundResource(R.drawable.bg_elevated_box)
                 addView(textView)
+            }
+
+            val wrapper = android.widget.FrameLayout(context).apply {
+                setPadding(paddingPx, paddingPx / 2, paddingPx, 0)
+                addView(scrollView)
             }
 
             val builder = MaterialAlertDialogBuilder(context)
                 .setTitle("[$errorCode] $title")
-                .setView(scrollView)
-                .setPositiveButton("Copy Error (نسخ الخطأ)") { _, _ ->
-                    copyToClipboard(context, errorCode, reportText)
-                }
+                .setView(wrapper)
+                .setPositiveButton("Copy Error (نسخ الخطأ)", null)
                 .setNegativeButton("Close") { dialog, _ ->
                     dialog.dismiss()
                     onDismiss?.invoke()
@@ -153,12 +158,27 @@ object ErrorDialogManager {
                 }
 
             if (!neutralButtonLabel.isNullOrBlank() && onNeutralClick != null) {
-                builder.setNeutralButton(neutralButtonLabel) { _, _ ->
+                builder.setNeutralButton(neutralButtonLabel) { dialog, _ ->
                     onNeutralClick.invoke()
+                    dialog.dismiss()
                 }
             }
 
-            builder.show()
+            val dialog = builder.create()
+            dialog.window?.setBackgroundDrawableResource(R.drawable.bg_dialog_surface)
+            dialog.setOnShowListener {
+                val emeraldColor = 0xFF1BD96A.toInt()
+                val secondaryColor = 0xFF9BA1A6.toInt()
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.apply {
+                    setTextColor(emeraldColor)
+                    setOnClickListener {
+                        copyToClipboard(context, errorCode, reportText)
+                    }
+                }
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(secondaryColor)
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)?.setTextColor(0xFFF1F3F5.toInt())
+            }
+            dialog.show()
         }
 
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -171,7 +191,7 @@ object ErrorDialogManager {
     fun copyToClipboard(context: Context, errorCode: String, formattedReport: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("LiteCraft Error [$errorCode]", formattedReport))
+            clipboard.setPrimaryClip(ClipData.newPlainText("kngoLauncher Error [$errorCode]", formattedReport))
             Toast.makeText(context, "Error code and details copied to clipboard", Toast.LENGTH_LONG).show()
         }
     }
@@ -193,7 +213,7 @@ object ErrorDialogManager {
         val logTail = latestLogTail ?: readLatestLogTail(context, LATEST_LOG_TAIL_LINES)
 
         return buildString {
-            appendLine("=== LiteCraft Error Report ===")
+            appendLine("=== kngoLauncher Error Report ===")
             appendLine("Error Code: [$errorCode]")
             appendLine("Title: $title")
             appendLine("Timestamp: $formattedTime")
@@ -326,7 +346,7 @@ object ErrorDialogManager {
     fun serializeCrashReportJson(record: CrashReportRecord): String =
         crashAdapter.toJson(record)
 
-    private fun readRamSummary(context: Context): String {
+    private fun readRamSummary(context: Context): String = runCatching {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
         val (freeMb, totalMb) = if (am != null) {
@@ -338,8 +358,8 @@ object ErrorDialogManager {
         val rt = Runtime.getRuntime()
         val javaUsedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
         val nativeUsedMb = Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)
-        return "${freeMb}MB free / ${totalMb}MB total (App heap: ${javaUsedMb}MB Java + ${nativeUsedMb}MB Native)"
-    }
+        "${freeMb}MB free / ${totalMb}MB total (App heap: ${javaUsedMb}MB Java + ${nativeUsedMb}MB Native)"
+    }.getOrDefault("Unavailable")
 
     fun detectCurrentProcessName(context: Context): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

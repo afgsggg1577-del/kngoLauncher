@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
 
 /**
- * Global Application subclass for LiteCraft v2.0.
+ * Global Application subclass for kngoLauncher v2.0.
  * - Preserves <50MB idle launcher RAM via lazy initialization & isolated `:game` process guard.
  * - Installs a global `Thread.setDefaultUncaughtExceptionHandler` that classifies failures into
  *   structured Error Codes (`ERR-101`..`ERR-999`), persists `last_crash.json`, and displays
