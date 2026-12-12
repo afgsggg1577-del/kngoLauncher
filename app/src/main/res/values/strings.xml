@@ -2,8 +2,13 @@
 <resources>
     <string name="app_name">kngoLauncher</string>
     <string name="game_process_label">kngoLauncher Engine</string>
-    <string name="app_version_badge">v2.0 BETA</string>
-    <string name="about_title">About kngoLauncher v2.0 Beta</string>
+    <string name="app_version_badge">v2.1 BETA</string>
+    <string name="about_title">About kngoLauncher v2.1-beta</string>
+
+    <string name="btn_discord">Discord</string>
+    <string name="btn_github">GitHub</string>
+    <string name="btn_download_update">Download</string>
+    <string name="update_available_title">UPDATE AVAILABLE</string>
 
     <string name="cat_all">All</string>
     <string name="cat_release">Releases</string>

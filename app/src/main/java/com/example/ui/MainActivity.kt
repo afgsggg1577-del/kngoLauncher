@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
@@ -8,6 +9,7 @@ import android.os.Process
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -19,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.example.BuildConfig
 import com.example.ErrorCode
 import com.example.ErrorDialogManager
 import com.example.R
@@ -26,6 +29,7 @@ import com.example.data.model.AccountModel
 import com.example.data.model.JvmRuntime
 import com.example.data.model.VersionCategory
 import com.example.data.model.VersionDetail
+import com.example.data.remote.UpdateChecker
 import com.example.databinding.ActivityMainBinding
 import com.example.engine.JavaRuntimeManager
 import com.example.engine.JvmBridge
@@ -51,7 +55,9 @@ class MainActivity : AppCompatActivity() {
         setupVersionList()
         setupCategoryFilters()
         setupQuickModals()
+        setupCommunityLinks()
         observeState()
+        checkForAppUpdates()
         ErrorDialogManager.showPendingCrashIfAny(this)
     }
 
@@ -161,6 +167,38 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnOpenSettings.setOnClickListener {
             SettingsBottomSheet.show(this, this, viewModel)
+        }
+    }
+
+    private fun setupCommunityLinks() {
+        binding.btnDiscord.setOnClickListener {
+            openExternalUrlSafely(UpdateChecker.DISCORD_INVITE_URL)
+        }
+        binding.btnGithub.setOnClickListener {
+            openExternalUrlSafely(UpdateChecker.RELEASES_FALLBACK_URL)
+        }
+    }
+
+    private fun checkForAppUpdates() {
+        lifecycleScope.launch {
+            val update = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME) ?: return@launch
+            if (isFinishing || isDestroyed) return@launch
+            binding.tvUpdateVersionText.text = "v${update.normalizedVersion} ready on GitHub"
+            binding.layoutUpdateBanner.visibility = View.VISIBLE
+            binding.btnDownloadUpdate.setOnClickListener {
+                openExternalUrlSafely(update.htmlUrl)
+            }
+            binding.btnDismissUpdate.setOnClickListener {
+                binding.layoutUpdateBanner.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun openExternalUrlSafely(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No browser app installed to open link", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -350,12 +388,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openBrowserForDeviceCode(url: String) {
-        runCatching {
+        try {
             CustomTabsIntent.Builder().build().launchUrl(this, Uri.parse(url))
-        }.onFailure {
-            runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            }
+        } catch (_: Throwable) {
+            openExternalUrlSafely(url)
         }
     }
 

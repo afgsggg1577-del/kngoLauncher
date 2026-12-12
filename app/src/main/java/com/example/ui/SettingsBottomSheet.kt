@@ -160,7 +160,7 @@ object SettingsBottomSheet {
         })
 
         // 8. About Diagnostics
-        binding.tvAboutTitle.text = "About kngoLauncher v${BuildConfig.VERSION_NAME} Beta"
+        binding.tvAboutTitle.text = "About kngoLauncher v${BuildConfig.VERSION_NAME}"
         val archMode = if (runtimeManager.is32BitDevice()) {
             "32-bit (MC ≤ 1.16.5 / JRE 8)"
         } else {

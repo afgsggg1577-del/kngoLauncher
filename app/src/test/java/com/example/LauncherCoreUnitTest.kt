@@ -424,4 +424,45 @@ class LauncherCoreUnitTest {
         assertEquals(0.75f, custom.resolutionScale, 0.001f)
         assertEquals(JvmRuntime.JAVA_17, custom.javaRuntimeOverride)
     }
+
+    @Test
+    fun `update checker compares tags and parses github releases safely`() {
+        val checker = com.example.data.remote.UpdateChecker
+
+        assertTrue(checker.isNewerVersion("v2.2-beta", "2.1-beta"))
+        assertTrue(checker.isNewerVersion("v2.1", "2.1-beta"))
+        assertTrue(checker.isNewerVersion("v2.1-rc1", "2.1-beta"))
+        assertFalse(checker.isNewerVersion("v2.1-beta", "2.1-beta"))
+        assertFalse(checker.isNewerVersion("v2.0", "2.1-beta"))
+        assertFalse(checker.isNewerVersion("v2.1-alpha", "2.1-beta"))
+
+        val newerReleaseJson = """
+            [
+              {
+                "tag_name": "v2.2-beta",
+                "draft": false,
+                "html_url": "https://github.com/afgsggg1577-del/kngoLauncher/releases/tag/v2.2-beta"
+              }
+            ]
+        """.trimIndent()
+        val found = checker.parseUpdateFromReleasesJson(newerReleaseJson, "2.1-beta")
+        assertNotNull(found)
+        assertEquals("2.2-beta", found?.normalizedVersion)
+        assertEquals(
+            "https://github.com/afgsggg1577-del/kngoLauncher/releases/tag/v2.2-beta",
+            found?.htmlUrl
+        )
+
+        val sameReleaseJson = """
+            [
+              {
+                "tag_name": "v2.1-beta",
+                "draft": false,
+                "html_url": ""
+              }
+            ]
+        """.trimIndent()
+        assertEquals(null, checker.parseUpdateFromReleasesJson(sameReleaseJson, "2.1-beta"))
+        assertEquals(null, checker.parseUpdateFromReleasesJson("not valid json", "2.1-beta"))
+    }
 }
