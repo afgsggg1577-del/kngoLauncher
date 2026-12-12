@@ -12,28 +12,12 @@ enum class JvmRuntime(
     JAVA_21(21, "JRE 21 (1.20.5+ / Latest)", "jre-21");
 
     companion object {
-        fun forVersion(versionId: String, type: String, manifestJavaMajor: Int?): JvmRuntime {
-            if (manifestJavaMajor != null) {
-                return when {
-                    manifestJavaMajor >= 21 -> JAVA_21
-                    manifestJavaMajor >= 17 -> JAVA_17
-                    else -> JAVA_8
-                }
-            }
-            if (type == "old_beta" || type == "old_alpha") {
-                return JAVA_8
-            }
-            val parts = versionId.split(".")
-            val minor = parts.getOrNull(1)?.toIntOrNull()
-            val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
-            return when {
-                minor == null -> JAVA_21 // Modern snapshots usually target Java 21
-                minor >= 21 -> JAVA_21
-                minor == 20 && patch >= 5 -> JAVA_21
-                minor >= 17 -> JAVA_17
-                else -> JAVA_8
-            }
-        }
+        fun forVersion(versionId: String, type: String, manifestJavaMajor: Int?): JvmRuntime =
+            com.example.engine.JavaRuntimeManager.selectRuntimeForVersion(
+                versionId = versionId,
+                versionType = type,
+                manifestJavaMajor = manifestJavaMajor
+            )
     }
 }
 
@@ -71,7 +55,8 @@ data class LauncherSettings(
     val controlOpacity: Float,
     val controlScale: Float,
     val resolutionScale: Float = 1.0f,
-    val javaRuntimeOverride: JvmRuntime? = null
+    val javaRuntimeOverride: JvmRuntime? = null,
+    val isUltraLowEndModeEnabled: Boolean = false
 ) : Serializable
 
 data class DownloadProgress(

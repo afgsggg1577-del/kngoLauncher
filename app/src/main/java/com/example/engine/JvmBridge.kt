@@ -9,11 +9,11 @@ import com.example.data.model.VersionDetail
 import java.io.File
 
 /**
- * JNI Bridge matching PojavLauncher's native lifecycle:
- *  1. Verify JRE, libjvm.so, and libgl4es.so via JavaRuntimeManager before native launch
- *  2. Export GL4ES / Java environment variables via setenv()
- *  3. Redirect stdout/stderr & crash reasons directly to `filesDir/latestlog.txt`
- *  4. Safely dlopen() libgl4es.so + libjvm.so -> JNI_CreateJavaVM() inside :game process
+ * JNI Bridge connecting Android's :game process to native HotSpot JVM & GL4ES/LWJGL:
+ *  1. Verify JRE, libjvm.so, libgl4es_114.so, liblwjgl.so, liblwjgl_opengl.so, and libopenal.so
+ *  2. Bind SurfaceView ANativeWindow & initialize EGL/GLES2 context via nativeSetSurface
+ *  3. Export GL4ES / Java environment variables via setenv() & redirect stdio to latestlog.txt
+ *  4. Safely dlopen() JRE + renderer + LWJGL natives and invoke JNI_CreateJavaVM()
  */
 object JvmBridge {
 
@@ -56,6 +56,7 @@ object JvmBridge {
 
     external fun nativeSetEnv(key: String, value: String): Int
     external fun nativeRedirectStdio(logFilePath: String): Int
+    external fun nativeSetSurface(surface: Surface?, width: Int, height: Int)
     external fun nativeCreateSurface(surface: Surface, width: Int, height: Int)
     external fun nativeDestroySurface()
     external fun nativeSendKeyEvent(glfwKeyCode: Int, pressed: Boolean)
@@ -67,9 +68,13 @@ object JvmBridge {
         isRelative: Boolean
     )
 
+    external fun nativeVerifyDlopen(libPath: String): String?
+
     external fun nativeStartJvm(
         jvmLibPath: String,
+        jliLibPath: String,
         gl4esLibPath: String,
+        nativesDirPath: String,
         logFilePath: String,
         jvmArgs: Array<String>,
         classpath: String,
@@ -77,14 +82,27 @@ object JvmBridge {
         gameArgs: Array<String>
     ): Int
 
+    fun safeVerifyDlopen(libPath: String): String? {
+        if (!nativeLibLoaded) return null
+        return runCatching { nativeVerifyDlopen(libPath) }.getOrNull()
+    }
+
     fun safeSetEnv(key: String, value: String): Int {
         if (!nativeLibLoaded) return -1
         return runCatching { nativeSetEnv(key, value) }.getOrDefault(-1)
     }
 
+    fun safeSetSurface(surface: Surface?, width: Int, height: Int) {
+        if (!nativeLibLoaded) return
+        if (surface == null || !surface.isValid) {
+            runCatching { nativeSetSurface(null, 0, 0) }
+            return
+        }
+        runCatching { nativeSetSurface(surface, width, height) }
+    }
+
     fun safeCreateSurface(surface: Surface?, width: Int, height: Int) {
-        if (!nativeLibLoaded || surface == null || !surface.isValid) return
-        runCatching { nativeCreateSurface(surface, width, height) }
+        safeSetSurface(surface, width, height)
     }
 
     fun safeDestroySurface() {
@@ -156,14 +174,21 @@ object JvmBridge {
         logBoth("[kngoLauncher/Engine] Target MC: ${detail.id} (${detail.type}) | Runtime: ${runtime.displayName}")
         logBoth("[kngoLauncher/Engine] Renderer: ${settings.renderer.label} | LIBGL_ES=${spec.environment["LIBGL_ES"]} | ${width}x${height} | CompatFallback=$lowEndGpuCompatMode")
         logBoth("[kngoLauncher/Engine] MainClass: ${spec.mainClass}")
+        logBoth("[kngoLauncher/Engine] GameDir: ${VersionInstaller.resolveMinecraftDir(context).absolutePath}")
 
         if (!preflight.isReady) {
             logBoth("[kngoLauncher/PREFLIGHT] Cannot start JVM — missing required native binaries/JRE:")
             preflight.missingItems.forEach { missing ->
                 logBoth("[kngoLauncher/MISSING] $missing")
             }
-            logBoth("[kngoLauncher/HUD] Keeping :game SurfaceView & TouchControlOverlay active in safe preview mode.")
             return -1
+        }
+
+        val mcDir = VersionInstaller.resolveMinecraftDir(context)
+        val clientJar = File(mcDir, "versions/${detail.id}/${detail.id}.jar")
+        if (!clientJar.exists() || clientJar.length() == 0L || spec.classpath.isBlank()) {
+            logBoth("[kngoLauncher/MISSING] Client JAR or Maven classpath missing: ${clientJar.absolutePath}")
+            return -3
         }
 
         val jvmLib = preflight.jvmLibFile ?: run {
@@ -174,6 +199,7 @@ object JvmBridge {
             logBoth("[kngoLauncher/PREFLIGHT] Missing renderer library ${settings.renderer.libName}.")
             return -1
         }
+        val jliLibPath = runtimeManager.findJliLibrary(runtime)?.absolutePath.orEmpty()
         val logFile = latestLogFile(context).absolutePath
 
         spec.environment.forEach { (k, v) -> safeSetEnv(k, v) }
@@ -184,12 +210,14 @@ object JvmBridge {
         if (stdioRes != 0) {
             logBoth("[kngoLauncher/JNI] Warning: stdio redirection returned $stdioRes")
         }
-        safeCreateSurface(surface, width, height)
+        safeSetSurface(surface, width, height)
 
         val exitCode = try {
             nativeStartJvm(
                 jvmLibPath = jvmLib.absolutePath,
+                jliLibPath = jliLibPath,
                 gl4esLibPath = gl4esLib.absolutePath,
+                nativesDirPath = preflight.expectedNativesDir.absolutePath,
                 logFilePath = logFile,
                 jvmArgs = spec.jvmFlags.toTypedArray(),
                 classpath = spec.classpath,

@@ -52,17 +52,67 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="@id/tvSettingsSheetTitle" />
 
+        <!-- 0. Ultra-Low End Mode (1GB RAM) Card -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardUltraLowEndMode"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_card_surface"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/tvSettingsSheetTitle">
+
+            <TextView
+                android:id="@+id/tvUltraLowEndTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="@string/ultra_low_end_title"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toStartOf="@id/switchUltraLowEndMode"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvUltraLowEndDesc"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:text="@string/ultra_low_end_desc"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                app:layout_constraintEnd_toStartOf="@id/switchUltraLowEndMode"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvUltraLowEndTitle" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchUltraLowEndMode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                app:layout_constraintBottom_toBottomOf="@id/tvUltraLowEndDesc"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="@id/tvUltraLowEndTitle"
+                app:thumbTint="@color/emerald_primary" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
         <!-- 1. JVM RAM Allocation Card -->
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/cardRamAllocator"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/bg_elevated_box"
             android:padding="14dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/tvSettingsSheetTitle">
+            app:layout_constraintTop_toBottomOf="@id/cardUltraLowEndMode">
 
             <TextView
                 android:id="@+id/tvRamTitle"
@@ -246,6 +296,65 @@
             </RadioGroup>
         </LinearLayout>
 
+        <!-- 3b. Manual Java Installation Card -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardManualJavaInstall"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card_surface"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:minHeight="48dp"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardJavaRuntime">
+
+            <TextView
+                android:id="@+id/tvManualJavaTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="@string/manual_java_title"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toStartOf="@id/tvManualJavaBadge"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvManualJavaSubtitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:fontFamily="monospace"
+                android:text="Detected ABI: arm64-v8a"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                app:layout_constraintEnd_toStartOf="@id/tvManualJavaBadge"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvManualJavaTitle" />
+
+            <TextView
+                android:id="@+id/tvManualJavaBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_emerald"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5dp"
+                android:text="INSTALL FILE"
+                android:textColor="@color/emerald_primary"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
         <!-- 4. Garbage Collector Tuning Card -->
         <LinearLayout
             android:id="@+id/cardGcPreset"
@@ -257,7 +366,7 @@
             android:padding="14dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/cardJavaRuntime">
+            app:layout_constraintTop_toBottomOf="@id/cardManualJavaInstall">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -414,6 +523,64 @@
                 app:layout_constraintTop_toTopOf="@id/tvKillLauncherTitle"
                 app:thumbTint="@color/emerald_primary" />
 
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/cardTouchPreset"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_card_surface"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
+                android:minHeight="48dp"
+                android:padding="12dp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvKillLauncherDesc">
+
+                <TextView
+                    android:id="@+id/tvTouchPresetTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
+                    android:text="@string/touch_preset_title"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    app:layout_constraintEnd_toStartOf="@id/tvTouchPresetBadge"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+                <TextView
+                    android:id="@+id/tvActivePresetValue"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginEnd="10dp"
+                    android:text="Survival (Default)"
+                    android:textColor="@color/emerald_primary"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    app:layout_constraintEnd_toStartOf="@id/tvTouchPresetBadge"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toBottomOf="@id/tvTouchPresetTitle" />
+
+                <TextView
+                    android:id="@+id/tvTouchPresetBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_pill_emerald"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="5dp"
+                    android:text="PRESET"
+                    android:textColor="@color/emerald_primary"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
             <TextView
                 android:id="@+id/tvOpacityLabel"
                 android:layout_width="0dp"
@@ -426,7 +593,7 @@
                 android:textStyle="bold"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/tvKillLauncherDesc" />
+                app:layout_constraintTop_toBottomOf="@id/cardTouchPreset" />
 
             <SeekBar
                 android:id="@+id/seekTouchOpacity"

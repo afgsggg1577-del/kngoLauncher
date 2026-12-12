@@ -14,9 +14,11 @@ import com.example.R
 import com.example.data.model.GcPreset
 import com.example.data.model.JvmRuntime
 import com.example.data.model.RendererBackend
+import com.example.data.prefs.TouchControlPrefs
 import com.example.databinding.BottomSheetSettingsBinding
 import com.example.engine.JavaRuntimeManager
 import com.example.engine.LaunchArgumentBuilder
+import com.example.ui.game.ControlPresetManager
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.launch
 
@@ -29,7 +31,8 @@ object SettingsBottomSheet {
     fun show(
         context: Context,
         lifecycleOwner: LifecycleOwner,
-        viewModel: LauncherViewModel
+        viewModel: LauncherViewModel,
+        onManualJavaInstallClick: (() -> Unit)? = null
     ) {
         val dialog = BottomSheetDialog(context)
         val binding = BottomSheetSettingsBinding.inflate(LayoutInflater.from(context))
@@ -38,14 +41,17 @@ object SettingsBottomSheet {
         val current = viewModel.settings.value
         val totalDeviceMb = viewModel.getDeviceTotalRamMb()
         val runtimeManager = JavaRuntimeManager(context)
+        val touchPrefs = TouchControlPrefs(context)
 
         binding.btnCloseSettingsDialog.setOnClickListener { dialog.dismiss() }
 
+        // 0. Ultra-Low End Mode (1GB RAM) Toggle & Bilingual Warning Dialog
+        SettingsManager.bindUltraLowEndSection(context, binding, viewModel)
+
         // 1. RAM Allocator (512..2048 MB in 64MB increments -> 0..24)
-        binding.seekRamAllocator.progress = ((current.allocatedRamMb - 512) / 64).coerceIn(0, 24)
-        updateRamLabels(context, binding, current.allocatedRamMb, totalDeviceMb)
         binding.seekRamAllocator.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (viewModel.settings.value.isUltraLowEndModeEnabled) return
                 val ramMb = 512 + (progress * 64)
                 updateRamLabels(context, binding, ramMb, totalDeviceMb)
                 if (fromUser) {
@@ -57,11 +63,9 @@ object SettingsBottomSheet {
         })
 
         // 2. Resolution Scale (50%..100% in 5% steps -> 0..10)
-        val initialResPercent = (current.resolutionScale * 100f).toInt().coerceIn(50, 100)
-        binding.seekResolutionScale.progress = ((initialResPercent - 50) / 5).coerceIn(0, 10)
-        binding.tvResolutionScaleValue.text = "${initialResPercent}%"
         binding.seekResolutionScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (viewModel.settings.value.isUltraLowEndModeEnabled) return
                 val pct = 50 + (progress * 5)
                 binding.tvResolutionScaleValue.text = "${pct}%"
                 if (fromUser) {
@@ -87,6 +91,21 @@ object SettingsBottomSheet {
                 else -> null
             }
             viewModel.updateSettings { it.copy(javaRuntimeOverride = overrideRuntime) }
+        }
+
+        // 3b. Manual Java Installation Card
+        val detectedAbi = runtimeManager.detectDeviceArch()
+        val installedRuntimes = JvmRuntime.entries
+            .filter { runtimeManager.isRuntimeInstalled(it) }
+            .joinToString(", ") { "JRE ${it.majorVersion}" }
+        binding.tvManualJavaSubtitle.text = if (installedRuntimes.isNotBlank()) {
+            "Detected ABI: $detectedAbi • Installed: $installedRuntimes"
+        } else {
+            "Detected ABI: $detectedAbi"
+        }
+        binding.cardManualJavaInstall.setOnClickListener {
+            dialog.dismiss()
+            onManualJavaInstallClick?.invoke()
         }
 
         // 4. Garbage Collector Strategy
@@ -119,10 +138,29 @@ object SettingsBottomSheet {
             viewModel.updateSettings { it.copy(renderer = renderer) }
         }
 
-        // 6. Memory Reclaim & Touch HUD Sliders
+        // 6. Memory Reclaim, Touch Control Preset & HUD Sliders
         binding.switchKillLauncher.isChecked = current.killLauncherOnLaunch
         binding.switchKillLauncher.setOnCheckedChangeListener { _, checked ->
             viewModel.updateSettings { it.copy(killLauncherOnLaunch = checked) }
+        }
+
+        binding.tvActivePresetValue.text = ControlPresetManager.getActivePresetLabel(context)
+        binding.cardTouchPreset.setOnClickListener {
+            ControlPresetManager.showPresetSelectorDialog(context) { preset ->
+                binding.tvActivePresetValue.text = ControlPresetManager.getActivePresetLabel(context)
+                viewModel.updateSettings {
+                    it.copy(
+                        controlOpacity = preset.defaultOpacity,
+                        controlScale = preset.defaultScale
+                    )
+                }
+                binding.tvOpacityLabel.text = "Touch HUD Opacity: ${(preset.defaultOpacity * 100).toInt()}%"
+                binding.seekTouchOpacity.progress =
+                    ((preset.defaultOpacity - 0.25f) * 100f).toInt().coerceIn(0, 75)
+                binding.tvScaleLabel.text = "Touch HUD Scale: ${(preset.defaultScale * 100).toInt()}%"
+                binding.seekTouchScale.progress =
+                    ((preset.defaultScale - 0.75f) * 100f).toInt().coerceIn(0, 65)
+            }
         }
 
         binding.tvOpacityLabel.text = "Touch HUD Opacity: ${(current.controlOpacity * 100).toInt()}%"
@@ -131,7 +169,10 @@ object SettingsBottomSheet {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val opacity = (25 + progress) / 100f
                 binding.tvOpacityLabel.text = "Touch HUD Opacity: ${(opacity * 100).toInt()}%"
-                if (fromUser) viewModel.updateSettings { it.copy(controlOpacity = opacity) }
+                if (fromUser) {
+                    touchPrefs.saveOpacity(opacity)
+                    viewModel.updateSettings { it.copy(controlOpacity = opacity) }
+                }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
@@ -143,7 +184,10 @@ object SettingsBottomSheet {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val scale = (75 + progress) / 100f
                 binding.tvScaleLabel.text = "Touch HUD Scale: ${(scale * 100).toInt()}%"
-                if (fromUser) viewModel.updateSettings { it.copy(controlScale = scale) }
+                if (fromUser) {
+                    touchPrefs.saveScale(scale)
+                    viewModel.updateSettings { it.copy(controlScale = scale) }
+                }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit

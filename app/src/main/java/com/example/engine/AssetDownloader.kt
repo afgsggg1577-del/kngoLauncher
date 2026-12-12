@@ -27,11 +27,11 @@ data class DownloadEntry(
 )
 
 /**
- * Ultra-low-RAM multi-threaded downloader using Kotlin Coroutines + OkHttp.
- * - Fixed worker pool (max 4 parallel streams) iterates an atomic cursor so thousands of
- *   small asset files never spawn thousands of queued coroutine/Deferred objects on 2GB-4GB phones.
+ * Multi-threaded downloader using Kotlin Coroutines + OkHttp.
+ * - Fixed worker pool (max 4 concurrent downloads) iterates an atomic cursor so thousands of
+ *   Minecraft asset files never spawn thousands of queued coroutine/Deferred objects on 1GB–4GB RAM devices.
  * - Fixed 16KB copy buffer avoids heap allocation spikes.
- * - Verifies SHA-1 hashes of existing files to skip already-downloaded assets.
+ * - Verifies SHA-1 hashes of existing files to skip already-verified assets.
  * - Supports resuming interrupted downloads via `.part` files and HTTP Range requests.
  */
 class AssetDownloader(
@@ -91,7 +91,7 @@ class AssetDownloader(
                             if (idx >= uniqueEntries.size) break
                             val entry = uniqueEntries[idx]
 
-                            if (verifySha1(entry.destination, entry.expectedSha1)) {
+                            if (verifyExistingFile(entry)) {
                                 val existingLen = entry.destination.length()
                                 val bytesNow = downloadedBytes.addAndGet(existingLen)
                                 val doneNow = completedFiles.incrementAndGet()
@@ -135,8 +135,10 @@ class AssetDownloader(
                                 }
                                 val doneNow = completedFiles.incrementAndGet()
                                 val bytesNow = downloadedBytes.get()
-                                emitProgress(
-                                    DownloadProgress(
+                                maybeEmitProgress(
+                                    lastUiEmitMs = lastUiEmitMs,
+                                    force = doneNow == uniqueEntries.size,
+                                    state = DownloadProgress(
                                         isDownloading = true,
                                         currentFileName = entry.label,
                                         completedFiles = doneNow,
@@ -146,7 +148,7 @@ class AssetDownloader(
                                         speedBytesPerSec = computeSpeed(bytesNow, startTimeMs),
                                         statusMessage = phaseLabel
                                     ),
-                                    onProgress
+                                    callback = onProgress
                                 )
                             }
                         }
@@ -179,6 +181,16 @@ class AssetDownloader(
         }
     }
 
+    private fun verifyExistingFile(entry: DownloadEntry): Boolean {
+        if (!entry.destination.exists() || !entry.destination.isFile || entry.destination.length() == 0L) {
+            return false
+        }
+        if (entry.expectedSize > 0L && entry.destination.length() != entry.expectedSize) {
+            return false
+        }
+        return verifySha1(entry.destination, entry.expectedSha1)
+    }
+
     private fun preparePartOffset(entry: DownloadEntry): Long {
         val partFile = partFileFor(entry.destination)
         if (!partFile.exists()) return 0L
@@ -199,43 +211,54 @@ class AssetDownloader(
         }
         entry.destination.absoluteFile.parentFile?.mkdirs()
         val partFile = partFileFor(entry.destination)
-        val existingOffset = if (partFile.exists()) partFile.length() else 0L
 
-        val reqBuilder = Request.Builder().url(entry.url)
-        if (existingOffset > 0L) {
-            reqBuilder.header("Range", "bytes=$existingOffset-")
-        }
-
-        httpClient.newCall(reqBuilder.build()).execute().use { response ->
-            val isPartial = response.code == 206 && existingOffset > 0L
-            if (!response.isSuccessful && !isPartial) {
-                throw IOException("HTTP ${response.code} downloading ${entry.label}")
+        var attempt = 0
+        while (attempt < 2) {
+            attempt++
+            val existingOffset = if (partFile.exists()) partFile.length() else 0L
+            val reqBuilder = Request.Builder().url(entry.url)
+            if (existingOffset > 0L) {
+                reqBuilder.header("Range", "bytes=$existingOffset-")
             }
 
-            // If server ignored Range (returned 200 OK), overwrite from byte 0
-            val append = isPartial
-            if (!append && existingOffset > 0L) {
-                partFile.delete()
-            }
+            var retryFromScratch = false
+            httpClient.newCall(reqBuilder.build()).execute().use { response ->
+                if (response.code == 416 && existingOffset > 0L) {
+                    partFile.delete()
+                    retryFromScratch = true
+                    return@use
+                }
 
-            val body = response.body ?: throw IOException("Empty response body for ${entry.label}")
-            val buffer = ByteArray(STREAM_BUFFER_BYTES)
+                val isPartial = response.code == 206 && existingOffset > 0L
+                if (!response.isSuccessful && !isPartial) {
+                    throw IOException("HTTP ${response.code} downloading ${entry.label} (${entry.url})")
+                }
 
-            body.byteStream().use { input ->
-                FileOutputStream(partFile, append).use { output ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        onBytesDelta(read.toLong())
+                val append = isPartial
+                if (!append && existingOffset > 0L) {
+                    partFile.delete()
+                }
+
+                val body = response.body ?: throw IOException("Empty response body for ${entry.label}")
+                val buffer = ByteArray(STREAM_BUFFER_BYTES)
+
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile, append).use { output ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            onBytesDelta(read.toLong())
+                        }
                     }
                 }
             }
+            if (!retryFromScratch) break
         }
 
         if (!entry.expectedSha1.isNullOrBlank() && !verifySha1(partFile, entry.expectedSha1)) {
             partFile.delete()
-            throw IOException("SHA-1 verification failed for ${entry.label}")
+            throw IOException("SHA-1 verification failed for ${entry.label} (expected ${entry.expectedSha1})")
         }
 
         if (entry.destination.exists()) {

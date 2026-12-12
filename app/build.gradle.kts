@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.litecraft.qvmxkp"
     minSdk = 21
     targetSdk = 34
-    versionCode = 21
-    versionName = "2.1-beta"
+    versionCode = 22
+    versionName = "2.2-beta"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

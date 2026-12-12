@@ -50,7 +50,8 @@ class LauncherPreferences(context: Context) {
             controlOpacity = prefs.getFloat(KEY_CONTROL_OPACITY, 0.72f),
             controlScale = prefs.getFloat(KEY_CONTROL_SCALE, 1.0f),
             resolutionScale = prefs.getFloat(KEY_RESOLUTION_SCALE, 1.0f).coerceIn(0.50f, 1.0f),
-            javaRuntimeOverride = javaOverride
+            javaRuntimeOverride = javaOverride,
+            isUltraLowEndModeEnabled = prefs.getBoolean(KEY_ULTRA_LOW_END_MODE, false)
         )
     }
 
@@ -65,8 +66,16 @@ class LauncherPreferences(context: Context) {
             .putFloat(KEY_CONTROL_SCALE, settings.controlScale.coerceIn(0.75f, 1.4f))
             .putFloat(KEY_RESOLUTION_SCALE, settings.resolutionScale.coerceIn(0.50f, 1.0f))
             .putString(KEY_JAVA_OVERRIDE, settings.javaRuntimeOverride?.name)
+            .putBoolean(KEY_ULTRA_LOW_END_MODE, settings.isUltraLowEndModeEnabled)
             .apply()
     }
+
+    fun savePreUltraLowRamMb(ramMb: Int) {
+        prefs.edit().putInt(KEY_PRE_ULTRA_LOW_RAM_MB, ramMb.coerceIn(512, 2048)).apply()
+    }
+
+    fun getPreUltraLowRamMb(): Int =
+        prefs.getInt(KEY_PRE_ULTRA_LOW_RAM_MB, DEFAULT_RESTORE_RAM_MB).coerceIn(512, 2048)
 
     fun saveButtonPosition(buttonId: String, xFraction: Float, yFraction: Float) {
         prefs.edit()
@@ -101,5 +110,8 @@ class LauncherPreferences(context: Context) {
         private const val KEY_CONTROL_SCALE = "control_scale"
         private const val KEY_RESOLUTION_SCALE = "resolution_scale"
         private const val KEY_JAVA_OVERRIDE = "java_runtime_override"
+        const val KEY_ULTRA_LOW_END_MODE = "isUltraLowEndModeEnabled"
+        private const val KEY_PRE_ULTRA_LOW_RAM_MB = "pre_ultra_low_ram_mb"
+        const val DEFAULT_RESTORE_RAM_MB = 1024
     }
 }

@@ -28,7 +28,8 @@ object AccountsBottomSheet {
     fun show(
         context: Context,
         lifecycleOwner: LifecycleOwner,
-        viewModel: LauncherViewModel
+        viewModel: LauncherViewModel,
+        onChangeOfflineSkinClick: (() -> Unit)? = null
     ) {
         val dialog = BottomSheetDialog(context)
         val binding = DialogAccountsBinding.inflate(LayoutInflater.from(context))
@@ -49,6 +50,11 @@ object AccountsBottomSheet {
         }
 
         binding.btnCloseAccountsDialog.setOnClickListener { dialog.dismiss() }
+
+        binding.btnChangeOfflineSkin.setOnClickListener {
+            dialog.dismiss()
+            onChangeOfflineSkinClick?.invoke()
+        }
 
         binding.btnDialogAddOffline.setOnClickListener {
             val rawName = binding.etDialogOfflineUsername.text?.toString().orEmpty()
@@ -74,9 +80,23 @@ object AccountsBottomSheet {
         val job = lifecycleOwner.lifecycleScope.launch {
             launch {
                 combine(viewModel.savedAccounts, viewModel.account) { list, active ->
-                    list to active.id
-                }.collect { (list, activeId) ->
-                    adapter.submitAccounts(list, activeId)
+                    list to active
+                }.collect { (list, active) ->
+                    adapter.submitAccounts(list, active.id)
+                    binding.btnChangeOfflineSkin.visibility =
+                        if (!active.isMicrosoft) View.VISIBLE else View.GONE
+
+                    val skinFile = com.example.engine.OfflineSkinManager.skinFile(context)
+                    val headBmp = if (!active.isMicrosoft && skinFile.exists()) {
+                        com.example.engine.OfflineSkinManager.extractCrispHeadBitmap(skinFile)
+                    } else {
+                        null
+                    }
+                    if (headBmp != null) {
+                        binding.ivAccountSheetHead.setImageBitmap(headBmp)
+                    } else {
+                        binding.ivAccountSheetHead.setImageResource(com.example.R.drawable.ic_skin_head)
+                    }
                 }
             }
             launch {

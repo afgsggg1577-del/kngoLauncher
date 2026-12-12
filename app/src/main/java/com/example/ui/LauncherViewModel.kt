@@ -210,7 +210,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
             val installResult = versionInstaller.installVersion(
                 entry = entry,
-                assetObjectLimit = 40,
+                assetObjectLimit = 0,
                 runtimeOverride = _settings.value.javaRuntimeOverride
             )
             installResult.onSuccess { pkg ->
@@ -258,6 +258,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun removeAccount(accountId: String) {
         accountRepository.removeAccount(accountId)
+        refreshAccountFlows()
+    }
+
+    fun updateOfflineSkinMetadata(skinPath: String?) {
+        accountRepository.updateOfflineAccountSkin(skinPath)
         refreshAccountFlows()
     }
 

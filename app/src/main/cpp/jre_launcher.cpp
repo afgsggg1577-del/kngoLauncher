@@ -1,4 +1,6 @@
 #include <jni.h>
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
@@ -8,6 +10,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -18,6 +21,15 @@
 
 static std::mutex g_windowMutex;
 static ANativeWindow* g_window = nullptr;
+static EGLDisplay g_eglDisplay = EGL_NO_DISPLAY;
+static EGLSurface g_eglSurface = EGL_NO_SURFACE;
+static EGLContext g_eglContext = EGL_NO_CONTEXT;
+static EGLConfig g_eglConfig = nullptr;
+static int g_surfaceWidth = 0;
+static int g_surfaceHeight = 0;
+
+static std::mutex g_vmMutex;
+static JavaVM* g_activeJavaVm = nullptr;
 
 typedef jint (JNICALL *JNI_CreateJavaVM_func)(JavaVM**, void**, void*);
 
@@ -56,14 +68,14 @@ static void safeDlclose(void*& handle) {
     }
 }
 
-static void* safeDlopen(const char* path, const char* label, const char* logPath) {
+static void* safeDlopen(const char* path, int flags, const char* label, const char* logPath) {
     if (path == nullptr || path[0] == '\0') {
         std::string msg = std::string("dlopen skipped: empty path for ") + label;
         appendCrashLog(logPath, "JRE/ERROR", msg.c_str());
         return nullptr;
     }
-    dlerror(); // Clear any prior error
-    void* handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    dlerror();
+    void* handle = dlopen(path, flags);
     const char* err = dlerror();
     if (handle == nullptr) {
         std::string msg = std::string("dlopen failed for ") + label +
@@ -76,16 +88,179 @@ static void* safeDlopen(const char* path, const char* label, const char* logPath
     return handle;
 }
 
+static bool fileReadable(const std::string& path) {
+    return !path.empty() && access(path.c_str(), R_OK) == 0;
+}
+
+static void destroyEglResourcesLocked(bool terminateDisplay) {
+    if (g_eglDisplay != EGL_NO_DISPLAY) {
+        eglMakeCurrent(g_eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        if (g_eglSurface != EGL_NO_SURFACE) {
+            eglDestroySurface(g_eglDisplay, g_eglSurface);
+            g_eglSurface = EGL_NO_SURFACE;
+        }
+        if (g_eglContext != EGL_NO_CONTEXT) {
+            eglDestroyContext(g_eglDisplay, g_eglContext);
+            g_eglContext = EGL_NO_CONTEXT;
+        }
+        if (terminateDisplay) {
+            eglTerminate(g_eglDisplay);
+            g_eglDisplay = EGL_NO_DISPLAY;
+            g_eglConfig = nullptr;
+        }
+    }
+}
+
 static void releaseNativeWindowLocked() {
+    destroyEglResourcesLocked(true);
     if (g_window != nullptr) {
         ANativeWindow_release(g_window);
         g_window = nullptr;
     }
+    g_surfaceWidth = 0;
+    g_surfaceHeight = 0;
+}
+
+static bool initEglContextOnWindowLocked(ANativeWindow* window, jint width, jint height) {
+    if (window == nullptr) return false;
+
+    EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (display == EGL_NO_DISPLAY) {
+        LOGE("eglGetDisplay failed: 0x%x", eglGetError());
+        return false;
+    }
+
+    EGLint major = 0;
+    EGLint minor = 0;
+    if (!eglInitialize(display, &major, &minor)) {
+        LOGE("eglInitialize failed: 0x%x", eglGetError());
+        return false;
+    }
+
+    const EGLint configAttribs[] = {
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+        EGL_RED_SIZE, 8,
+        EGL_GREEN_SIZE, 8,
+        EGL_BLUE_SIZE, 8,
+        EGL_ALPHA_SIZE, 8,
+        EGL_DEPTH_SIZE, 16,
+        EGL_NONE
+    };
+
+    EGLConfig config = nullptr;
+    EGLint numConfigs = 0;
+    if (!eglChooseConfig(display, configAttribs, &config, 1, &numConfigs) || numConfigs < 1) {
+        LOGE("eglChooseConfig(GLES2) failed: 0x%x", eglGetError());
+        eglTerminate(display);
+        return false;
+    }
+
+    EGLint nativeFormat = 0;
+    if (eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &nativeFormat)) {
+        ANativeWindow_setBuffersGeometry(window, width, height, nativeFormat);
+    }
+
+    EGLSurface eglSurface = eglCreateWindowSurface(display, config, window, nullptr);
+    if (eglSurface == EGL_NO_SURFACE) {
+        LOGE("eglCreateWindowSurface failed: 0x%x", eglGetError());
+        eglTerminate(display);
+        return false;
+    }
+
+    const EGLint ctxAttribs[] = {
+        EGL_CONTEXT_CLIENT_VERSION, 2,
+        EGL_NONE
+    };
+    EGLContext eglContext = eglCreateContext(display, config, EGL_NO_CONTEXT, ctxAttribs);
+    if (eglContext == EGL_NO_CONTEXT) {
+        LOGE("eglCreateContext(GLES2) failed: 0x%x", eglGetError());
+        eglDestroySurface(display, eglSurface);
+        eglTerminate(display);
+        return false;
+    }
+
+    if (!eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) {
+        LOGE("eglMakeCurrent failed: 0x%x", eglGetError());
+        eglDestroyContext(display, eglContext);
+        eglDestroySurface(display, eglSurface);
+        eglTerminate(display);
+        return false;
+    }
+
+    // Clear framebuffer with Obsidian #111315 and present initial frame before handing off
+    glViewport(0, 0, width > 0 ? width : 1, height > 0 ? height : 1);
+    glClearColor(0.067f, 0.075f, 0.082f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    eglSwapBuffers(display, eglSurface);
+
+    // Detach context from calling Java UI/render thread so the JVM render thread can claim it
+    eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+
+    g_eglDisplay = display;
+    g_eglConfig = config;
+    g_eglSurface = eglSurface;
+    g_eglContext = eglContext;
+
+    LOGI("Initialized EGL %d.%d GLES2 context for ANativeWindow %p (%dx%d)",
+         major, minor, window, width, height);
+    return true;
+}
+
+static void bindSurfaceInternal(JNIEnv* env, jobject surface, jint width, jint height) {
+    std::lock_guard<std::mutex> lock(g_windowMutex);
+    releaseNativeWindowLocked();
+    if (env == nullptr || surface == nullptr) {
+        return;
+    }
+    g_window = ANativeWindow_fromSurface(env, surface);
+    if (g_window == nullptr) {
+        LOGE("ANativeWindow_fromSurface returned nullptr");
+        return;
+    }
+    ANativeWindow_acquire(g_window);
+    g_surfaceWidth = width > 0 ? width : ANativeWindow_getWidth(g_window);
+    g_surfaceHeight = height > 0 ? height : ANativeWindow_getHeight(g_window);
+    ANativeWindow_release(g_window);
+
+    initEglContextOnWindowLocked(g_window, g_surfaceWidth, g_surfaceHeight);
+}
+
+static JNIEnv* acquireActiveJvmEnv(bool& didAttach) {
+    didAttach = false;
+    std::lock_guard<std::mutex> lock(g_vmMutex);
+    if (g_activeJavaVm == nullptr) {
+        return nullptr;
+    }
+    JNIEnv* env = nullptr;
+    jint status = g_activeJavaVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_8);
+    if (status == JNI_OK && env != nullptr) {
+        return env;
+    }
+    if (status == JNI_EDETACHED) {
+        if (g_activeJavaVm->AttachCurrentThreadAsDaemon(&env, nullptr) == JNI_OK && env != nullptr) {
+            didAttach = true;
+            return env;
+        }
+    }
+    return nullptr;
 }
 
 extern "C" {
 
+/**
+ * Exported symbol for LWJGL/GL4ES native bridges to retrieve the bound ANativeWindow*.
+ */
+JNIEXPORT ANativeWindow* kngo_get_native_window() {
+    std::lock_guard<std::mutex> lock(g_windowMutex);
+    return g_window;
+}
+
 JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserved */) {
+    {
+        std::lock_guard<std::mutex> lock(g_vmMutex);
+        g_activeJavaVm = nullptr;
+    }
     std::lock_guard<std::mutex> lock(g_windowMutex);
     releaseNativeWindowLocked();
 }
@@ -128,15 +303,15 @@ Java_com_example_engine_JvmBridge_nativeRedirectStdio(
 }
 
 JNIEXPORT void JNICALL
+Java_com_example_engine_JvmBridge_nativeSetSurface(
+    JNIEnv* env, jobject /* thiz */, jobject surface, jint width, jint height) {
+    bindSurfaceInternal(env, surface, width, height);
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_engine_JvmBridge_nativeCreateSurface(
     JNIEnv* env, jobject /* thiz */, jobject surface, jint width, jint height) {
-    std::lock_guard<std::mutex> lock(g_windowMutex);
-    releaseNativeWindowLocked();
-    if (env == nullptr || surface == nullptr) {
-        return;
-    }
-    g_window = ANativeWindow_fromSurface(env, surface);
-    LOGI("Bound ANativeWindow %p (%dx%d) for GL4ES / LWJGL3", g_window, width, height);
+    bindSurfaceInternal(env, surface, width, height);
 }
 
 JNIEXPORT void JNICALL
@@ -149,7 +324,44 @@ Java_com_example_engine_JvmBridge_nativeDestroySurface(
 JNIEXPORT void JNICALL
 Java_com_example_engine_JvmBridge_nativeSendKeyEvent(
     JNIEnv* /* env */, jobject /* thiz */, jint glfwKeyCode, jboolean pressed) {
-    LOGI("Key event code=%d pressed=%d", glfwKeyCode, pressed ? 1 : 0);
+    bool didAttach = false;
+    JNIEnv* jvmEnv = acquireActiveJvmEnv(didAttach);
+    if (jvmEnv == nullptr) {
+        return;
+    }
+
+    jclass bridgeCls = jvmEnv->FindClass("org/lwjgl/glfw/CallbackBridge");
+    if (jvmEnv->ExceptionCheck()) {
+        jvmEnv->ExceptionClear();
+        bridgeCls = nullptr;
+    }
+    if (bridgeCls != nullptr) {
+        jmethodID sendKeyMid = jvmEnv->GetStaticMethodID(bridgeCls, "nativeSendKey", "(IIIZ)V");
+        if (jvmEnv->ExceptionCheck()) {
+            jvmEnv->ExceptionClear();
+            sendKeyMid = jvmEnv->GetStaticMethodID(bridgeCls, "receiveKeyEvent", "(IIZ)V");
+            if (jvmEnv->ExceptionCheck()) {
+                jvmEnv->ExceptionClear();
+                sendKeyMid = nullptr;
+            }
+            if (sendKeyMid != nullptr) {
+                jvmEnv->CallStaticVoidMethod(bridgeCls, sendKeyMid, glfwKeyCode, 0, pressed);
+            }
+        } else if (sendKeyMid != nullptr) {
+            jvmEnv->CallStaticVoidMethod(bridgeCls, sendKeyMid, glfwKeyCode, 0, 1, pressed);
+        }
+        if (jvmEnv->ExceptionCheck()) {
+            jvmEnv->ExceptionClear();
+        }
+        jvmEnv->DeleteLocalRef(bridgeCls);
+    }
+
+    if (didAttach && g_activeJavaVm != nullptr) {
+        std::lock_guard<std::mutex> lock(g_vmMutex);
+        if (g_activeJavaVm != nullptr) {
+            g_activeJavaVm->DetachCurrentThread();
+        }
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -161,27 +373,100 @@ Java_com_example_engine_JvmBridge_nativeSendMouseEvent(
     jint button,
     jboolean pressed,
     jboolean isRelative) {
-    if (button >= 0) {
-        LOGI("Mouse btn=%d pressed=%d at (%.1f, %.1f) rel=%d",
-             button, pressed ? 1 : 0, x, y, isRelative ? 1 : 0);
-    } else {
-        (void) x;
-        (void) y;
-        (void) isRelative;
+    bool didAttach = false;
+    JNIEnv* jvmEnv = acquireActiveJvmEnv(didAttach);
+    if (jvmEnv == nullptr) {
+        return;
+    }
+
+    jclass bridgeCls = jvmEnv->FindClass("org/lwjgl/glfw/CallbackBridge");
+    if (jvmEnv->ExceptionCheck()) {
+        jvmEnv->ExceptionClear();
+        bridgeCls = nullptr;
+    }
+    if (bridgeCls != nullptr) {
+        if (button >= 0) {
+            jmethodID mouseBtnMid = jvmEnv->GetStaticMethodID(bridgeCls, "nativeSendMouseButton", "(IZZ)Z");
+            if (jvmEnv->ExceptionCheck()) {
+                jvmEnv->ExceptionClear();
+                mouseBtnMid = jvmEnv->GetStaticMethodID(bridgeCls, "mouseButtonCallback", "(IZ)V");
+                if (jvmEnv->ExceptionCheck()) {
+                    jvmEnv->ExceptionClear();
+                    mouseBtnMid = nullptr;
+                }
+                if (mouseBtnMid != nullptr) {
+                    jvmEnv->CallStaticVoidMethod(bridgeCls, mouseBtnMid, button, pressed);
+                }
+            } else if (mouseBtnMid != nullptr) {
+                jvmEnv->CallStaticBooleanMethod(bridgeCls, mouseBtnMid, button, pressed, JNI_FALSE);
+            }
+        } else {
+            jmethodID cursorMid = jvmEnv->GetStaticMethodID(bridgeCls, "nativeSendCursorPos", "(FF)Z");
+            if (jvmEnv->ExceptionCheck()) {
+                jvmEnv->ExceptionClear();
+                cursorMid = jvmEnv->GetStaticMethodID(bridgeCls, "mousePosCallback", "(FF)V");
+                if (jvmEnv->ExceptionCheck()) {
+                    jvmEnv->ExceptionClear();
+                    cursorMid = nullptr;
+                }
+                if (cursorMid != nullptr) {
+                    jvmEnv->CallStaticVoidMethod(bridgeCls, cursorMid, x, y);
+                }
+            } else if (cursorMid != nullptr) {
+                (void) isRelative;
+                jvmEnv->CallStaticBooleanMethod(bridgeCls, cursorMid, x, y);
+            }
+        }
+        if (jvmEnv->ExceptionCheck()) {
+            jvmEnv->ExceptionClear();
+        }
+        jvmEnv->DeleteLocalRef(bridgeCls);
+    }
+
+    if (didAttach && g_activeJavaVm != nullptr) {
+        std::lock_guard<std::mutex> lock(g_vmMutex);
+        if (g_activeJavaVm != nullptr) {
+            g_activeJavaVm->DetachCurrentThread();
+        }
     }
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_example_engine_JvmBridge_nativeVerifyDlopen(
+    JNIEnv* env, jobject /* thiz */, jstring libPath) {
+    if (env == nullptr || libPath == nullptr) {
+        return env != nullptr ? env->NewStringUTF("Invalid null library path") : nullptr;
+    }
+    const std::string path = jstringToStdString(env, libPath);
+    if (path.empty()) {
+        return env->NewStringUTF("Empty library path");
+    }
+    dlerror();
+    void* handle = dlopen(path.c_str(), RTLD_LAZY | RTLD_LOCAL);
+    const char* err = dlerror();
+    if (handle == nullptr) {
+        const char* msg = (err != nullptr) ? err : "unknown dlopen failure";
+        LOGE("nativeVerifyDlopen failed for %s: %s", path.c_str(), msg);
+        return env->NewStringUTF(msg);
+    }
+    dlclose(handle);
+    return nullptr;
+}
+
 /**
- * Safely loads libgl4es.so and libjvm.so via dlopen(), resolves JNI_CreateJavaVM,
- * starts the JVM inside the :game process, and logs any dlerror() or JNI error
- * directly into latestlog.txt without leaking handles or crashing on null refs.
+ * Loads JRE (libjli.so + libjvm.so) and Pojav graphics/audio/LWJGL libraries
+ * (libgl4es_114.so, libopenal.so, liblwjgl.so, liblwjgl_opengl.so), releases
+ * any temporary EGL surface on the ANativeWindow so LWJGL can own it cleanly,
+ * invokes JNI_CreateJavaVM, and executes Minecraft's main(String[] args).
  */
 JNIEXPORT jint JNICALL
 Java_com_example_engine_JvmBridge_nativeStartJvm(
     JNIEnv* env,
     jobject /* thiz */,
     jstring jvmLibPath,
+    jstring jliLibPath,
     jstring gl4esLibPath,
+    jstring nativesDirPath,
     jstring logFilePath,
     jobjectArray jvmArgs,
     jstring classpath,
@@ -195,6 +480,8 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
     const std::string logPath = jstringToStdString(env, logFilePath);
     const std::string gl4esPath = jstringToStdString(env, gl4esLibPath);
     const std::string jvmPath = jstringToStdString(env, jvmLibPath);
+    const std::string jliPath = jstringToStdString(env, jliLibPath);
+    const std::string nativesDir = jstringToStdString(env, nativesDirPath);
     const std::string cpStr = jstringToStdString(env, classpath);
     std::string classSlash = jstringToStdString(env, mainClass);
 
@@ -202,22 +489,76 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
         appendCrashLog(logPath.c_str(), "JRE/ERROR", "Missing mainClass argument.");
         return -2;
     }
+    if (cpStr.empty()) {
+        appendCrashLog(logPath.c_str(), "JRE/ERROR", "Empty Java classpath; missing Minecraft client JAR or libraries.");
+        return -3;
+    }
     std::replace(classSlash.begin(), classSlash.end(), '.', '/');
 
-    // 1. Safely load GL4ES translation library
-    void* gl4esHandle = safeDlopen(gl4esPath.c_str(), "libgl4es.so", logPath.c_str());
+    // Release temporary EGL check surface/context so LWJGL/GL4ES can call eglCreateWindowSurface without EGL_BAD_ALLOC
+    {
+        std::lock_guard<std::mutex> lock(g_windowMutex);
+        destroyEglResourcesLocked(true);
+    }
+
+    // 1. Load GL4ES / ANGLE renderer
+    void* gl4esHandle = safeDlopen(gl4esPath.c_str(), RTLD_NOW | RTLD_GLOBAL, "libgl4es.so", logPath.c_str());
     if (gl4esHandle == nullptr) {
         return -10;
     }
 
-    // 2. Safely load HotSpot libjvm.so
-    void* jvmHandle = safeDlopen(jvmPath.c_str(), "libjvm.so", logPath.c_str());
+    // 2. Load OpenAL & LWJGL natives from nativesDir (using RTLD_LAZY | RTLD_GLOBAL for HotSpot JNI symbols)
+    void* openalHandle = nullptr;
+    void* lwjglHandle = nullptr;
+    void* lwjglOpenglHandle = nullptr;
+    if (!nativesDir.empty()) {
+        const std::string openalPath = nativesDir + "/libopenal.so";
+        if (fileReadable(openalPath)) {
+            openalHandle = safeDlopen(openalPath.c_str(), RTLD_NOW | RTLD_GLOBAL, "libopenal.so", logPath.c_str());
+            if (openalHandle == nullptr) {
+                safeDlclose(gl4esHandle);
+                return -19;
+            }
+        }
+        const std::string lwjglPath = nativesDir + "/liblwjgl.so";
+        if (fileReadable(lwjglPath)) {
+            lwjglHandle = safeDlopen(lwjglPath.c_str(), RTLD_LAZY | RTLD_GLOBAL, "liblwjgl.so", logPath.c_str());
+            if (lwjglHandle == nullptr) {
+                safeDlclose(openalHandle);
+                safeDlclose(gl4esHandle);
+                return -19;
+            }
+        }
+        const std::string lwjglGlPath = nativesDir + "/liblwjgl_opengl.so";
+        if (fileReadable(lwjglGlPath)) {
+            lwjglOpenglHandle = safeDlopen(lwjglGlPath.c_str(), RTLD_LAZY | RTLD_GLOBAL, "liblwjgl_opengl.so", logPath.c_str());
+            if (lwjglOpenglHandle == nullptr) {
+                safeDlclose(lwjglHandle);
+                safeDlclose(openalHandle);
+                safeDlclose(gl4esHandle);
+                return -19;
+            }
+        }
+    }
+
+    // 3. Load libjli.so if present
+    void* jliHandle = nullptr;
+    if (fileReadable(jliPath)) {
+        jliHandle = safeDlopen(jliPath.c_str(), RTLD_NOW | RTLD_GLOBAL, "libjli.so", logPath.c_str());
+    }
+
+    // 4. Load HotSpot libjvm.so
+    void* jvmHandle = safeDlopen(jvmPath.c_str(), RTLD_NOW | RTLD_GLOBAL, "libjvm.so", logPath.c_str());
     if (jvmHandle == nullptr) {
+        safeDlclose(jliHandle);
+        safeDlclose(lwjglOpenglHandle);
+        safeDlclose(lwjglHandle);
+        safeDlclose(openalHandle);
         safeDlclose(gl4esHandle);
         return -11;
     }
 
-    // 3. Resolve JNI_CreateJavaVM with dlerror() check
+    // 5. Resolve JNI_CreateJavaVM
     dlerror();
     auto createJavaVm = reinterpret_cast<JNI_CreateJavaVM_func>(
         dlsym(jvmHandle, "JNI_CreateJavaVM")
@@ -228,11 +569,15 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
             (symErr != nullptr ? symErr : "symbol not found");
         appendCrashLog(logPath.c_str(), "JRE/ERROR", msg.c_str());
         safeDlclose(jvmHandle);
+        safeDlclose(jliHandle);
+        safeDlclose(lwjglOpenglHandle);
+        safeDlclose(lwjglHandle);
+        safeDlclose(openalHandle);
         safeDlclose(gl4esHandle);
         return -12;
     }
 
-    // 4. Assemble JavaVMInitArgs safely
+    // 6. Assemble JavaVMInitArgs safely
     std::vector<std::string> optionStrings;
     if (jvmArgs != nullptr) {
         const jsize jvmCount = env->GetArrayLength(jvmArgs);
@@ -248,10 +593,7 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
             }
         }
     }
-
-    if (!cpStr.empty()) {
-        optionStrings.emplace_back(std::string("-Djava.class.path=") + cpStr);
-    }
+    optionStrings.emplace_back(std::string("-Djava.class.path=") + cpStr);
 
     std::vector<JavaVMOption> vmOptions(optionStrings.size());
     for (size_t i = 0; i < optionStrings.size(); ++i) {
@@ -272,14 +614,23 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
         std::string msg = "JNI_CreateJavaVM failed with code " + std::to_string(createRes);
         appendCrashLog(logPath.c_str(), "JRE/ERROR", msg.c_str());
         safeDlclose(jvmHandle);
+        safeDlclose(jliHandle);
+        safeDlclose(lwjglOpenglHandle);
+        safeDlclose(lwjglHandle);
+        safeDlclose(openalHandle);
         safeDlclose(gl4esHandle);
         return -13;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(g_vmMutex);
+        g_activeJavaVm = javaVm;
     }
     appendCrashLog(logPath.c_str(), "JRE/INFO", "JNI_CreateJavaVM succeeded.");
 
     jint exitCode = 0;
 
-    // 5. Locate Minecraft Main class & invoke main(String[] args)
+    // 7. Locate Minecraft Main class & invoke main(String[] args)
     jclass mainCls = jvmEnv->FindClass(classSlash.c_str());
     if (mainCls == nullptr || jvmEnv->ExceptionCheck()) {
         if (jvmEnv->ExceptionCheck()) {
@@ -336,7 +687,9 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
                     env->DeleteLocalRef(item);
                 }
                 jstring jArg = jvmEnv->NewStringUTF(argStr.c_str());
-                if (jArg != nullptr) {
+                if (jvmEnv->ExceptionCheck()) {
+                    jvmEnv->ExceptionClear();
+                } else if (jArg != nullptr) {
                     jvmEnv->SetObjectArrayElement(javaGameArgs, i, jArg);
                     jvmEnv->DeleteLocalRef(jArg);
                 }
@@ -354,12 +707,21 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
         }
     }
 
+    {
+        std::lock_guard<std::mutex> lock(g_vmMutex);
+        g_activeJavaVm = nullptr;
+    }
+
     if (javaGameArgs != nullptr) jvmEnv->DeleteLocalRef(javaGameArgs);
     if (stringClass != nullptr) jvmEnv->DeleteLocalRef(stringClass);
     if (mainCls != nullptr) jvmEnv->DeleteLocalRef(mainCls);
 
     javaVm->DestroyJavaVM();
     safeDlclose(jvmHandle);
+    safeDlclose(jliHandle);
+    safeDlclose(lwjglOpenglHandle);
+    safeDlclose(lwjglHandle);
+    safeDlclose(openalHandle);
     safeDlclose(gl4esHandle);
     return exitCode;
 }

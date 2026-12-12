@@ -8,6 +8,7 @@ import com.example.data.model.DownloadArtifact
 import com.example.data.model.DownloadProgress
 import com.example.data.model.JvmRuntime
 import com.example.data.model.LibraryEntry
+import com.example.data.model.VersionArgItemAdapter
 import com.example.data.model.VersionDetail
 import com.example.data.model.VersionEntry
 import com.squareup.moshi.Moshi
@@ -32,31 +33,39 @@ data class InstalledVersionPackage(
 
 /**
  * Full Version JSON Parser & Installer (Old Alpha / Old Beta through Latest Releases & Snapshots).
- * - Downloads and parses `<version>.json` from a `VersionEntry` URL in `version_manifest_v2.json`.
- * - Filters out desktop-only Windows/macOS libraries and keeps Android/Linux-compatible JARs.
- * - Coordinates `AssetDownloader` for client JAR, libraries, asset index, resource objects,
- *   and automatic `PojavLauncherTeam` JRE + GL4ES/LWJGL native library provisioning.
+ * - Downloads and parses `<version>.json` from a `VersionEntry` URL in Mojang `version_manifest_v2.json`.
+ * - Stores all game artifacts cleanly in `<minecraftDir>` (`getExternalFilesDir(null)/.minecraft`):
+ *   - Client JAR: `versions/<id>/<id>.jar`
+ *   - Libraries: `libraries/<path>` (excluding Windows & macOS desktop-only natives)
+ *   - Assets: `assets/indexes/<id>.json` & `assets/objects/<first2hex>/<fullhash>`
+ * - Downloads all asset objects via bounded `AssetDownloader` (max 4 workers) with SHA-1 verification.
  */
 class VersionInstaller(
     private val context: Context,
     private val httpClient: OkHttpClient,
-    private val moshi: Moshi,
+    baseMoshi: Moshi,
     private val assetDownloader: AssetDownloader = AssetDownloader(httpClient),
     private val runtimeManager: JavaRuntimeManager = JavaRuntimeManager(context)
 ) {
+    private val moshi: Moshi = baseMoshi.newBuilder()
+        .add(VersionArgItemAdapter())
+        .build()
+
     private val detailAdapter = moshi.adapter(VersionDetail::class.java)
     private val assetIndexAdapter = moshi.adapter(AssetIndexFile::class.java)
 
     val progress: StateFlow<DownloadProgress> = assetDownloader.progress
 
-    fun instanceDir(versionId: String): File =
-        File(context.filesDir, "instances/$versionId").apply { mkdirs() }
+    fun minecraftDir(): File = resolveMinecraftDir(context)
+
+    fun versionDir(versionId: String): File =
+        File(minecraftDir(), "versions/$versionId").apply { mkdirs() }
 
     fun librariesDir(): File =
-        File(context.filesDir, "libraries").apply { mkdirs() }
+        File(minecraftDir(), "libraries").apply { mkdirs() }
 
     fun assetsDir(): File =
-        File(context.filesDir, "assets").apply { mkdirs() }
+        File(minecraftDir(), "assets").apply { mkdirs() }
 
     fun assetsIndexesDir(): File =
         File(assetsDir(), "indexes").apply { mkdirs() }
@@ -65,7 +74,7 @@ class VersionInstaller(
         File(assetsDir(), "objects").apply { mkdirs() }
 
     fun isVersionInstalled(versionId: String): Boolean {
-        val dir = File(context.filesDir, "instances/$versionId")
+        val dir = File(minecraftDir(), "versions/$versionId")
         val jar = File(dir, "$versionId.jar")
         val json = File(dir, "$versionId.json")
         return jar.exists() && jar.length() > 0L && json.exists()
@@ -73,11 +82,14 @@ class VersionInstaller(
 
     suspend fun fetchAndParseVersionJson(entry: VersionEntry): VersionDetail =
         withContext(Dispatchers.IO) {
-            val localJson = File(instanceDir(entry.id), "${entry.id}.json")
+            val localJson = File(versionDir(entry.id), "${entry.id}.json")
             if (localJson.exists() && localJson.length() > 0L) {
-                runCatching { detailAdapter.fromJson(localJson.readText()) }
-                    .getOrNull()
-                    ?.let { return@withContext it }
+                val shaValid = entry.sha1.isNullOrBlank() || assetDownloader.verifySha1(localJson, entry.sha1)
+                if (shaValid) {
+                    runCatching { detailAdapter.fromJson(localJson.readText()) }
+                        .getOrNull()
+                        ?.let { return@withContext it }
+                }
             }
 
             val request = Request.Builder().url(entry.url).build()
@@ -89,14 +101,22 @@ class VersionInstaller(
                     ?: throw IOException("Empty ${entry.id}.json body")
                 val detail = detailAdapter.fromJson(body)
                     ?: throw IOException("Failed to parse ${entry.id}.json")
+                localJson.parentFile?.mkdirs()
                 localJson.writeText(body)
+                if (!entry.sha1.isNullOrBlank() && !assetDownloader.verifySha1(localJson, entry.sha1)) {
+                    localJson.delete()
+                    throw LauncherModuleException(
+                        errorCode = ErrorCode.ERR_102,
+                        message = "SHA-1 mismatch for ${entry.id}.json"
+                    )
+                }
                 detail
             }
         }
 
     /**
-     * Installs all required artifacts for [entry] and checks/fetches the compatible
-     * PojavLauncher JRE + GL4ES/LWJGL native libraries if missing locally.
+     * Downloads client JAR, Maven libraries, asset index, and all asset objects into `<minecraftDir>`,
+     * then ensures the required PojavLauncher JRE + GL4ES/LWJGL native libraries are present.
      */
     suspend fun installVersion(
         entry: VersionEntry,
@@ -107,6 +127,8 @@ class VersionInstaller(
         runCatching {
             val detail = try {
                 fetchAndParseVersionJson(entry)
+            } catch (e: LauncherModuleException) {
+                throw e
             } catch (e: Throwable) {
                 throw LauncherModuleException(
                     errorCode = ErrorCode.ERR_101,
@@ -121,9 +143,12 @@ class VersionInstaller(
             )
 
             val coreDownloads = mutableListOf<DownloadEntry>()
-            val clientJar = File(instanceDir(detail.id), "${detail.id}.jar")
+            val clientJar = File(versionDir(detail.id), "${detail.id}.jar")
             val clientArtifact = detail.downloads?.client
-                ?: throw IOException("Version ${detail.id} missing downloads.client")
+                ?: throw LauncherModuleException(
+                    errorCode = ErrorCode.ERR_101,
+                    message = "Version ${detail.id}.json is missing downloads.client artifact."
+                )
 
             coreDownloads.add(
                 DownloadEntry(
@@ -190,7 +215,7 @@ class VersionInstaller(
                 )
             }
 
-            // Parse Asset Index JSON and download missing asset objects
+            // Parse Asset Index JSON and download ALL missing/corrupted asset objects (bounded max 4 workers)
             val parsedAssets = assetIndexFile?.let { file ->
                 if (file.exists()) runCatching { assetIndexAdapter.fromJson(file.readText()) }.getOrNull()
                 else null
@@ -213,7 +238,7 @@ class VersionInstaller(
                     }
                 assetDownloader.downloadAll(
                     entries = assetEntries,
-                    phaseLabel = "Verifying ${detail.id} assets (${assetEntries.size})",
+                    phaseLabel = "Downloading ${detail.id} assets (${assetEntries.size})",
                     onProgress = onProgress
                 ).onFailure { err ->
                     throw LauncherModuleException(
@@ -303,40 +328,79 @@ class VersionInstaller(
 
     /**
      * Filters out Windows and macOS desktop-only libraries/natives, preserving
-     * cross-platform Java JARs and Linux-compatible libraries.
+     * cross-platform Java JARs and Linux-compatible Maven libraries.
      */
     fun resolveCrossPlatformLibraries(detail: VersionDetail): List<DownloadArtifact> {
         val result = mutableListOf<DownloadArtifact>()
         for (lib in detail.libraries) {
             if (!isLibraryAllowedOnAndroid(lib)) continue
-            val artifact = lib.downloads?.artifact
-            if (artifact != null &&
-                artifact.url.isNotBlank() &&
-                !isDesktopNativeName(lib.name, artifact.path)
-            ) {
+            val artifact = resolveLibraryArtifact(lib) ?: continue
+            if (artifact.url.isNotBlank() && !isDesktopNativeName(lib.name, artifact.path)) {
                 result.add(artifact)
             }
         }
         return result
     }
 
-    private fun isLibraryAllowedOnAndroid(lib: LibraryEntry): Boolean {
-        val rules = lib.rules ?: return true
-        var allowed = false
-        for (rule in rules) {
-            val osName = rule.os?.name
-            val applies = osName == null || osName == "linux"
-            if (applies) {
-                allowed = rule.action == "allow"
-            }
-        }
-        return allowed
-    }
+    companion object {
+        const val LIBRARIES_MAVEN_BASE = "https://libraries.minecraft.net/"
 
-    private fun isDesktopNativeName(mavenCoord: String, path: String?): Boolean {
-        val target = "${mavenCoord.lowercase()} ${path.orEmpty().lowercase()}"
-        return target.contains("natives-windows") ||
-            target.contains("natives-macos") ||
-            target.contains("natives-osx")
+        fun resolveMinecraftDir(context: Context): File {
+            val base = context.getExternalFilesDir(null) ?: context.filesDir
+            return File(base, ".minecraft").apply { mkdirs() }
+        }
+
+        fun isLibraryAllowedOnAndroid(lib: LibraryEntry): Boolean {
+            val rules = lib.rules ?: return true
+            var allowed = false
+            for (rule in rules) {
+                val osName = rule.os?.name?.lowercase()
+                val applies = osName == null || osName == "linux"
+                if (applies) {
+                    allowed = rule.action == "allow"
+                }
+            }
+            return allowed
+        }
+
+        fun resolveLibraryArtifact(lib: LibraryEntry): DownloadArtifact? {
+            lib.downloads?.artifact?.let { return it }
+            val mavenPath = mavenPathFromCoordinate(lib.name) ?: return null
+            val baseUrl = (lib.url?.takeIf { it.isNotBlank() } ?: LIBRARIES_MAVEN_BASE).let {
+                if (it.endsWith("/")) it else "$it/"
+            }
+            return DownloadArtifact(
+                path = mavenPath,
+                sha1 = "",
+                size = 0L,
+                url = "$baseUrl$mavenPath"
+            )
+        }
+
+        fun mavenPathFromCoordinate(coord: String): String? {
+            val clean = coord.trim()
+            if (clean.isEmpty()) return null
+            val atSplit = clean.split('@')
+            val ext = atSplit.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "jar"
+            val parts = atSplit[0].split(':')
+            if (parts.size < 3) return null
+            val groupPath = parts[0].replace('.', '/')
+            val artifact = parts[1]
+            val version = parts[2]
+            val classifier = parts.getOrNull(3)?.takeIf { it.isNotBlank() }
+            val jarName = if (classifier != null) {
+                "$artifact-$version-$classifier.$ext"
+            } else {
+                "$artifact-$version.$ext"
+            }
+            return "$groupPath/$artifact/$version/$jarName"
+        }
+
+        private fun isDesktopNativeName(mavenCoord: String, path: String?): Boolean {
+            val target = "${mavenCoord.lowercase()} ${path.orEmpty().lowercase()}"
+            return target.contains("natives-windows") ||
+                target.contains("natives-macos") ||
+                target.contains("natives-osx")
+        }
     }
 }

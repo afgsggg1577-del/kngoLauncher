@@ -1,8 +1,5 @@
 package com.example.ui.game
 
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.os.Build
 import android.os.Bundle
 import android.system.Os
@@ -11,6 +8,7 @@ import android.view.View
 import android.widget.SeekBar
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -19,24 +17,30 @@ import com.example.ErrorDialogManager
 import com.example.LauncherApp
 import com.example.R
 import com.example.data.model.AccountModel
+import com.example.data.model.AccountType
 import com.example.data.model.GcPreset
 import com.example.data.model.JvmRuntime
 import com.example.data.model.LauncherSettings
 import com.example.data.model.RendererBackend
+import com.example.data.model.VersionArgItemAdapter
 import com.example.data.model.VersionDetail
+import com.example.data.prefs.TouchControlPrefs
 import com.example.databinding.ActivityGameBinding
 import com.example.engine.JavaRuntimeManager
 import com.example.engine.JvmBridge
 import com.example.engine.LaunchArgumentBuilder
 import com.example.engine.NativeLoadResult
+import com.example.engine.PotatoModeManager
+import com.example.engine.RuntimePreFlightResult
+import com.example.engine.VersionInstaller
 import com.squareup.moshi.Moshi
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
- * Runs inside isolated OS process `android:process=":game"` so the launcher UI
- * can terminate immediately upon game start, maximizing free RAM on 2GB–4GB phones.
+ * Isolated OS process `android:process=":game"` hosting the live ANativeWindow/EGL SurfaceView,
+ * TouchControlOverlay, and HotSpot JVM lifecycle for Minecraft: Java Edition.
  */
 class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
@@ -114,16 +118,23 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             id = "offline_default",
             username = "Player",
             uuid = "00000000-0000-0000-0000-000000000000",
-            accountType = com.example.data.model.AccountType.OFFLINE,
+            accountType = AccountType.OFFLINE,
             accessToken = "0"
         )
+        if (settings.isUltraLowEndModeEnabled) {
+            settings = settings.copy(
+                allocatedRamMb = PotatoModeManager.ULTRA_LOW_XMX_MB,
+                gcPreset = GcPreset.SERIAL_ULTRA_LOW,
+                resolutionScale = PotatoModeManager.ULTRA_LOW_RESOLUTION_SCALE
+            )
+        }
     }
 
     private fun setupControlsAndToolbar() {
+        val modeSuffix = if (settings.isUltraLowEndModeEnabled) " • 1GB Mode (50%)" else ""
         binding.tvGameHudStatus.text =
-            "MC $versionId • ${settings.allocatedRamMb}MB • ${settings.renderer.name} • JRE ${runtime.majorVersion}"
+            "MC $versionId • ${settings.allocatedRamMb}MB • ${settings.renderer.name} • JRE ${runtime.majorVersion}$modeSuffix"
 
-        // Connect Canvas TouchControlOverlay directly to JNI / LWJGL bridge
         binding.touchOverlay.inputBridge = object : TouchControlOverlay.InputBridge {
             override fun sendKeyEvent(glfwKeyCode: Int, isPressed: Boolean) {
                 JvmBridge.sendKeyEvent(glfwKeyCode, isPressed)
@@ -139,10 +150,23 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 JvmBridge.sendMouseEvent(x, y, button, isPressed, isRelative)
             }
         }
-        binding.touchOverlay.applyConfig(settings.controlOpacity, settings.controlScale, persist = false)
+        val touchPrefs = TouchControlPrefs(this)
+        val initialOpacity = if (touchPrefs.hasSavedOpacity()) {
+            touchPrefs.getOpacity(settings.controlOpacity)
+        } else {
+            settings.controlOpacity
+        }
+        val initialScale = if (touchPrefs.hasSavedScale()) {
+            touchPrefs.getScale(settings.controlScale)
+        } else {
+            settings.controlScale
+        }
+        binding.touchOverlay.applyConfig(initialOpacity, initialScale, persist = false)
         binding.touchOverlay.onHudMessage = { msg -> appendLog(msg) }
+        binding.touchOverlay.onCustomModification = { updateQuickControlMenuPresetUi() }
 
         setupInlineEditSliders()
+        setupQuickControlMenu()
 
         binding.btnCustomizeHud.setOnClickListener {
             val editing = !binding.touchOverlay.isEditMode
@@ -153,6 +177,10 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             val editVis = if (editing) View.VISIBLE else View.GONE
             binding.btnResetHud.visibility = editVis
             binding.layoutEditHudBar.visibility = editVis
+            if (editing) {
+                binding.layoutQuickControlMenu.visibility = View.GONE
+            }
+            updateQuickControlMenuPresetUi()
             appendLog(
                 if (editing) "[HUD] Edit Layout: drag to move, pinch 2 fingers to resize."
                 else "[HUD] Custom layout saved to SharedPreferences."
@@ -162,7 +190,8 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         binding.btnResetHud.setOnClickListener {
             binding.touchOverlay.resetToDefaultLayout()
             syncSlidersFromOverlay()
-            appendLog("[HUD] Reset controls to defaults.")
+            updateQuickControlMenuPresetUi()
+            appendLog("[HUD] Reset controls to Survival (Default).")
         }
 
         binding.btnToggleLogs.setOnClickListener {
@@ -172,6 +201,81 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         binding.btnExitGame.setOnClickListener {
             finish()
+        }
+    }
+
+    private fun setupQuickControlMenu() {
+        updateQuickControlMenuPresetUi()
+
+        binding.btnControlMenu.setOnClickListener {
+            val show = binding.layoutQuickControlMenu.visibility != View.VISIBLE
+            binding.layoutQuickControlMenu.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) {
+                updateQuickControlMenuPresetUi()
+            }
+        }
+        binding.btnCloseControlMenu.setOnClickListener {
+            binding.layoutQuickControlMenu.visibility = View.GONE
+        }
+
+        binding.cardGameTouchPreset.setOnClickListener {
+            ControlPresetManager.showPresetSelectorDialog(
+                context = this,
+                overlay = binding.touchOverlay
+            ) { preset ->
+                onPresetAppliedInGame(preset)
+            }
+        }
+        binding.btnPresetSurvival.setOnClickListener {
+            ControlPresetManager.requestApplyPreset(
+                context = this,
+                preset = ControlPreset.SURVIVAL,
+                overlay = binding.touchOverlay
+            ) { preset ->
+                onPresetAppliedInGame(preset)
+            }
+        }
+        binding.btnPresetPvpPro.setOnClickListener {
+            ControlPresetManager.requestApplyPreset(
+                context = this,
+                preset = ControlPreset.PVP_PRO,
+                overlay = binding.touchOverlay
+            ) { preset ->
+                onPresetAppliedInGame(preset)
+            }
+        }
+        binding.btnPresetMinimal.setOnClickListener {
+            ControlPresetManager.requestApplyPreset(
+                context = this,
+                preset = ControlPreset.MINIMAL,
+                overlay = binding.touchOverlay
+            ) { preset ->
+                onPresetAppliedInGame(preset)
+            }
+        }
+    }
+
+    private fun onPresetAppliedInGame(preset: ControlPreset) {
+        syncSlidersFromOverlay()
+        updateQuickControlMenuPresetUi()
+        appendLog("[HUD] Applied Touch Control Preset: ${preset.displayName}")
+    }
+
+    private fun updateQuickControlMenuPresetUi() {
+        val activePreset = ControlPresetManager.getActivePreset(this)
+        val hasCustom = ControlPresetManager.hasCustomControlModifications(this)
+        binding.tvGameActivePresetValue.text = ControlPresetManager.getActivePresetLabel(this)
+
+        val emerald = ContextCompat.getColor(this, R.color.emerald_primary)
+        val primaryText = ContextCompat.getColor(this, R.color.text_primary)
+        val pairs = listOf(
+            binding.btnPresetSurvival to ControlPreset.SURVIVAL,
+            binding.btnPresetPvpPro to ControlPreset.PVP_PRO,
+            binding.btnPresetMinimal to ControlPreset.MINIMAL
+        )
+        pairs.forEach { (btn, preset) ->
+            val isSelected = !hasCustom && preset == activePreset
+            btn.setTextColor(if (isSelected) emerald else primaryText)
         }
     }
 
@@ -224,15 +328,28 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surfaceActive = true
-        if (!jvmStarted.compareAndSet(false, true)) return
-
         val frame = holder.surfaceFrame
         val width = frame.width().coerceAtLeast(1280)
         val height = frame.height().coerceAtLeast(720)
 
-        drawViewportBanner(holder, width, height)
+        val resScale = if (settings.isUltraLowEndModeEnabled) {
+            PotatoModeManager.ULTRA_LOW_RESOLUTION_SCALE
+        } else {
+            settings.resolutionScale.coerceIn(0.50f, 1.0f)
+        }
+        val scaledWidth = (width * resScale).toInt().coerceAtLeast(480)
+        val scaledHeight = (height * resScale).toInt().coerceAtLeast(270)
+        if (resScale < 0.99f) {
+            runCatching { holder.setFixedSize(scaledWidth, scaledHeight) }
+        }
 
-        val detail = loadLocalVersionDetail() ?: VersionDetail(
+        // Bind real ANativeWindow & initialize EGL ES2 surface immediately via JNI
+        JvmBridge.safeSetSurface(holder.surface, scaledWidth, scaledHeight)
+
+        if (!jvmStarted.compareAndSet(false, true)) return
+
+        val mcDir = VersionInstaller.resolveMinecraftDir(applicationContext)
+        val detail = loadLocalVersionDetail(mcDir) ?: VersionDetail(
             id = versionId,
             type = versionType,
             mainClass = mainClass,
@@ -254,24 +371,39 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 }
 
                 logBoth("[Process] Isolated :game PID=${android.os.Process.myPid()}")
+                logBoth("[MinecraftDir] ${mcDir.absolutePath}")
                 logBoth("[CPU] ABI=${preflight.detectedPrimaryAbi} | 32-bit=${preflight.is32BitDevice} | Supported=${preflight.supportedAbis.joinToString()}")
                 logBoth("[NativesDir] ${preflight.expectedNativesDir.absolutePath}")
                 logBoth("[Account] ${account.username} (${if (account.isMicrosoft) "MSA" else "Offline"})")
                 logBoth("[JVM Args] ${LaunchArgumentBuilder.formatArgsPreview(settings, runtime, preflight.is32BitDevice)}")
 
-                // Dynamically load extracted GL4ES / LWJGL / OpenAL / PojavExec .so files via System.load()
-                var lowEndCompatForced = false
-                var nativeLoadResult = loadExtractedNativesWithSystemLoad(runtimeManager, ::logBoth)
+                // Verify client JAR & Maven libraries before attempting JVM start
+                val missingGameFiles = verifyLocalGameFiles(mcDir, detail)
+                if (missingGameFiles.isNotEmpty()) {
+                    val msg = buildString {
+                        appendLine("Missing or incomplete Minecraft ${detail.id} files in ${mcDir.absolutePath}:")
+                        missingGameFiles.forEach { appendLine(" • $it") }
+                    }
+                    logBoth("[kngoLauncher/MISSING/${ErrorCode.ERR_102.code}] $msg")
+                    reportGameErrorCrossProcess(
+                        errorCode = ErrorCode.ERR_102,
+                        title = "Missing Game Files",
+                        throwableOrMessage = msg
+                    )
+                    return@thread
+                }
 
-                // If GL4ES failed under GLES3, immediately re-try with LIBGL_ES=2 before halting
+                var lowEndCompatForced = false
+                var nativeLoadResult = loadExtractedNatives(runtimeManager, ::logBoth)
+
                 if (!nativeLoadResult.allSucceeded &&
                     settings.renderer == RendererBackend.GL4ES &&
                     preflight.gl4esLibFile != null
                 ) {
-                    logBoth("[GPU/Fallback] Renderer load issue detected; exporting LIBGL_ES=2 and retrying System.load()...")
+                    logBoth("[GPU/Fallback] Renderer dlopen failed under GLES3; forcing LIBGL_ES=2 and retrying...")
                     lowEndCompatForced = true
                     applyLowEndGpuEnvVars()
-                    nativeLoadResult = loadExtractedNativesWithSystemLoad(runtimeManager, ::logBoth)
+                    nativeLoadResult = loadExtractedNatives(runtimeManager, ::logBoth)
                 }
 
                 if (!preflight.isReady || !nativeLoadResult.allSucceeded) {
@@ -281,32 +413,27 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                         }
                         if (!nativeLoadResult.allSucceeded) {
                             appendLine()
-                            appendLine("Dynamic System.load() Failures:")
+                            appendLine("Native Binary / dlopen Verification Failures:")
                             append(nativeLoadResult.formatErrors())
                         }
                     }
                     val errorCode = classifyPreflightOrLoadFailure(preflight, nativeLoadResult)
-                    logBoth("[kngoLauncher/HALT/${errorCode.code}] Halting JVM launch safely (keeping HUD active).")
+                    logBoth("[kngoLauncher/HALT/${errorCode.code}] Native preflight failed; reporting error.")
                     reportGameErrorCrossProcess(
                         errorCode = errorCode,
-                        title = "JVM Launch Halted (Safe Preview)",
+                        title = errorCode.defaultTitle,
                         throwableOrMessage = diagnosticMessage
                     )
                     return@thread
                 }
 
-                val resScale = settings.resolutionScale.coerceIn(0.50f, 1.0f)
-                val scaledWidth = (width * resScale).toInt().coerceAtLeast(480)
-                val scaledHeight = (height * resScale).toInt().coerceAtLeast(270)
-                if (resScale < 0.99f) {
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && surfaceActive) {
-                            runCatching { holder.setFixedSize(scaledWidth, scaledHeight) }
-                        }
-                    }
+                if (settings.isUltraLowEndModeEnabled) {
+                    PotatoModeManager.applyUltraLowEndOptionsTxt(mcDir)
+                    logBoth("[PotatoMode] Ultra-Low End Mode active: -Xmx600M -Xms256M -XX:+UseSerialGC, 50% scale, and options.txt applied.")
                 }
+
                 val initialSurface = if (surfaceActive && holder.surface?.isValid == true) holder.surface else null
-                val (initW, initH) = if (lowEndCompatForced) {
+                val (initW, initH) = if (lowEndCompatForced && !settings.isUltraLowEndModeEnabled) {
                     computeLowEndFallbackResolution(width, height)
                 } else {
                     scaledWidth to scaledHeight
@@ -332,10 +459,15 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     jvmProcessActive.set(false)
                 }
 
-                // Low-end GPU fallback: if GL4ES fails on older GPUs, retry with LIBGL_ES=2 and 75% resolution
+                // Low-end GPU fallback: retry with LIBGL_ES=2 and reduced framebuffer scale
                 if (exitCode != 0 && settings.renderer == RendererBackend.GL4ES && !lowEndCompatForced) {
-                    val (fallbackWidth, fallbackHeight) = computeLowEndFallbackResolution(width, height)
-                    logBoth("[GPU/Fallback] GL4ES initialization failed (exit=$exitCode). Retrying with LIBGL_ES=2 and 75% framebuffer resolution (${fallbackWidth}x${fallbackHeight})...")
+                    val (fallbackWidth, fallbackHeight) = if (settings.isUltraLowEndModeEnabled) {
+                        scaledWidth to scaledHeight
+                    } else {
+                        computeLowEndFallbackResolution(width, height)
+                    }
+                    val fallbackPct = if (settings.isUltraLowEndModeEnabled) 50 else 75
+                    logBoth("[GPU/Fallback] GL4ES exited ($exitCode). Retrying with LIBGL_ES=2 and ${fallbackPct}% framebuffer (${fallbackWidth}x${fallbackHeight})...")
 
                     applyLowEndGpuEnvVars()
 
@@ -343,7 +475,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                         if (!isFinishing && !isDestroyed && surfaceActive) {
                             runCatching { holder.setFixedSize(fallbackWidth, fallbackHeight) }
                             binding.tvGameHudStatus.text =
-                                "MC $versionId • ${settings.allocatedRamMb}MB • GLES2 75% Fallback (${fallbackWidth}x${fallbackHeight})"
+                                "MC $versionId • ${settings.allocatedRamMb}MB • GLES2 ${fallbackPct}% Fallback (${fallbackWidth}x${fallbackHeight})"
                         }
                     }
 
@@ -371,16 +503,21 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
                 if (exitCode != 0) {
                     val logTail = ErrorDialogManager.readLatestLogTail(applicationContext)
-                    val isGlError = logTail.contains("gl4es", ignoreCase = true) ||
+                    val isGlError = exitCode == -10 || exitCode == -19 ||
+                        logTail.contains("gl4es", ignoreCase = true) ||
                         logTail.contains("egl", ignoreCase = true) ||
                         logTail.contains("opengl", ignoreCase = true) ||
                         logTail.contains("libgl", ignoreCase = true)
-                    val code = if (isGlError) ErrorCode.ERR_402 else ErrorCode.ERR_401
+                    val code = when {
+                        exitCode == -3 -> ErrorCode.ERR_102
+                        isGlError -> ErrorCode.ERR_402
+                        else -> ErrorCode.ERR_401
+                    }
                     val message = buildString {
-                        appendLine("Native JVM launch exited with code $exitCode (${settings.renderer.label}).")
+                        appendLine("Native JVM exited with code $exitCode (${settings.renderer.label}).")
                         appendLine("Target: Minecraft $versionId (${runtime.displayName}) on ${preflight.detectedPrimaryAbi}")
                         if (lowEndCompatForced || settings.renderer == RendererBackend.GL4ES) {
-                            appendLine("Note: Low-end GLES2 75% resolution fallback was also attempted.")
+                            appendLine("Note: Low-end GLES2 fallback was also attempted.")
                         }
                     }
                     reportGameErrorCrossProcess(
@@ -401,6 +538,28 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
     }
 
+    private fun verifyLocalGameFiles(mcDir: File, detail: VersionDetail): List<String> {
+        val missing = mutableListOf<String>()
+        val clientJar = File(mcDir, "versions/${detail.id}/${detail.id}.jar")
+        if (!clientJar.exists() || clientJar.length() == 0L) {
+            missing.add("versions/${detail.id}/${detail.id}.jar")
+        }
+        val libRoot = File(mcDir, "libraries")
+        detail.libraries.forEach { lib ->
+            if (!VersionInstaller.isLibraryAllowedOnAndroid(lib)) return@forEach
+            val relPath = VersionInstaller.resolveLibraryArtifact(lib)?.path ?: return@forEach
+            val lower = relPath.lowercase()
+            if (lower.contains("natives-windows") || lower.contains("natives-macos") || lower.contains("natives-osx")) {
+                return@forEach
+            }
+            val file = File(libRoot, relPath)
+            if (!file.exists() || file.length() == 0L) {
+                missing.add("libraries/$relPath")
+            }
+        }
+        return missing
+    }
+
     private fun applyLowEndGpuEnvVars() {
         runCatching { Os.setenv("LIBGL_ES", "2", true) }
         runCatching { Os.setenv("LIBGL_MIPMAP", "0", true) }
@@ -418,48 +577,16 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         return scaledW to scaledH
     }
 
-    private fun loadExtractedNativesWithSystemLoad(
+    private fun loadExtractedNatives(
         runtimeManager: JavaRuntimeManager,
         logBoth: (String) -> Unit
-    ): NativeLoadResult {
-        val loaded = mutableListOf<String>()
-        val failed = linkedMapOf<String, String>()
-        val libs = LinkedHashSet<String>().apply {
-            addAll(JavaRuntimeManager.REQUIRED_POJAV_NATIVES)
-            if (settings.renderer.libName.endsWith(".so")) {
-                add(settings.renderer.libName)
-            }
-        }
-
-        libs.forEach { libName ->
-            val file = runtimeManager.findNativeLibrary(libName)
-            if (file == null || !file.exists()) {
-                val err = "Missing library $libName in ${runtimeManager.nativesDir().absolutePath}"
-                failed[libName] = err
-                logBoth("[System.load/MISSING] $err")
-                return@forEach
-            }
-            try {
-                file.setExecutable(true, false)
-                System.load(file.absolutePath)
-                loaded.add(file.absolutePath)
-                logBoth("[System.load/OK] ${file.absolutePath}")
-            } catch (t: Throwable) {
-                val msg = "${t::class.java.simpleName}: ${t.message ?: "dlopen error"}"
-                failed[libName] = msg
-                logBoth("[System.load/ERROR] ${file.absolutePath} -> $msg")
-            }
-        }
-
-        return NativeLoadResult(
-            allSucceeded = failed.isEmpty(),
-            loadedLibraries = loaded,
-            failedLibraries = failed
-        )
-    }
+    ): NativeLoadResult = runtimeManager.loadNativesDynamically(
+        rendererLibName = settings.renderer.libName,
+        onLog = logBoth
+    )
 
     private fun classifyPreflightOrLoadFailure(
-        preflight: com.example.engine.RuntimePreFlightResult,
+        preflight: RuntimePreFlightResult,
         nativeLoadResult: NativeLoadResult
     ): ErrorCode {
         if (preflight.is32BitDevice && runtime != JvmRuntime.JAVA_8) {
@@ -484,7 +611,6 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         title: String,
         throwableOrMessage: Any?
     ) {
-        // Persist crash report to filesDir/last_crash.json so :launcher catches it if :game exits
         ErrorDialogManager.saveCrashReport(
             context = applicationContext,
             errorCode = errorCode,
@@ -494,19 +620,20 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         )
         runOnUiThread {
             if (!isFinishing && !isDestroyed) {
-                var keptPreview = false
+                var inspectLogs = false
                 ErrorDialogManager.showError(
                     context = this,
                     errorCode = errorCode,
                     title = title,
                     throwableOrMessage = throwableOrMessage,
-                    neutralButtonLabel = "Stay in HUD Preview",
+                    neutralButtonLabel = "Inspect Logs",
                     onNeutralClick = {
-                        keptPreview = true
+                        inspectLogs = true
+                        binding.scrollGameLogs.visibility = View.VISIBLE
                         ErrorDialogManager.clearCrashReport(applicationContext)
                     },
                     onDismiss = {
-                        if (!keptPreview && !isFinishing && !isDestroyed) {
+                        if (!inspectLogs && !isFinishing && !isDestroyed) {
                             finish()
                         }
                     }
@@ -517,7 +644,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (surfaceActive && holder.surface?.isValid == true) {
-            JvmBridge.safeCreateSurface(holder.surface, width, height)
+            JvmBridge.safeSetSurface(holder.surface, width, height)
         }
     }
 
@@ -526,61 +653,16 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         JvmBridge.safeDestroySurface()
     }
 
-    private fun loadLocalVersionDetail(): VersionDetail? {
-        val jsonFile = File(filesDir, "instances/$versionId/$versionId.json")
+    private fun loadLocalVersionDetail(mcDir: File): VersionDetail? {
+        val jsonFile = File(mcDir, "versions/$versionId/$versionId.json")
         if (!jsonFile.exists()) return null
         return runCatching {
-            Moshi.Builder().build().adapter(VersionDetail::class.java).fromJson(jsonFile.readText())
+            Moshi.Builder()
+                .add(VersionArgItemAdapter())
+                .build()
+                .adapter(VersionDetail::class.java)
+                .fromJson(jsonFile.readText())
         }.getOrNull()
-    }
-
-    private fun drawViewportBanner(holder: SurfaceHolder, width: Int, height: Int) {
-        runCatching {
-            val canvas: Canvas = holder.lockCanvas() ?: return
-            try {
-                canvas.drawColor(Color.parseColor("#0A1015"))
-                val gridPaint = Paint().apply {
-                    color = Color.parseColor("#13202A")
-                    strokeWidth = 2f
-                }
-                val step = 64f
-                var x = 0f
-                while (x < width) {
-                    canvas.drawLine(x, 0f, x, height.toFloat(), gridPaint)
-                    x += step
-                }
-                var y = 0f
-                while (y < height) {
-                    canvas.drawLine(0f, y, width.toFloat(), y, gridPaint)
-                    y += step
-                }
-
-                val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#22E584")
-                    textSize = 36f
-                    textAlign = Paint.Align.CENTER
-                }
-                val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.parseColor("#95A4B3")
-                    textSize = 20f
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText(
-                    "kngoLauncher :game Surface (${width}x${height})",
-                    width / 2f,
-                    height / 2f - 16f,
-                    titlePaint
-                )
-                canvas.drawText(
-                    "MC $versionId • ${settings.renderer.name} • Multi-touch HUD Active",
-                    width / 2f,
-                    height / 2f + 22f,
-                    subPaint
-                )
-            } finally {
-                holder.unlockCanvasAndPost(canvas)
-            }
-        }
     }
 
     private fun appendLog(line: String) {

@@ -11,6 +11,7 @@ import android.text.TextWatcher
 import android.view.View
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
@@ -33,6 +34,8 @@ import com.example.data.remote.UpdateChecker
 import com.example.databinding.ActivityMainBinding
 import com.example.engine.JavaRuntimeManager
 import com.example.engine.JvmBridge
+import com.example.engine.ManualJavaInstaller
+import com.example.engine.OfflineSkinManager
 import com.example.engine.RuntimePreFlightResult
 import com.example.ui.game.GameActivity
 import kotlinx.coroutines.launch
@@ -44,6 +47,28 @@ class MainActivity : AppCompatActivity() {
     private lateinit var versionAdapter: VersionAdapter
     private var lastShownManifestError: String? = null
     private var lastShownAuthError: String? = null
+
+    private val manualJrePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            ManualJavaInstaller.installFromUri(this, uri) {
+                updateHeroCard()
+            }
+        }
+    }
+
+    private val offlineSkinPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val selectedVer = viewModel.selectedVersion.value?.id
+                ?: viewModel.prefs.getSelectedVersionId()
+            OfflineSkinManager.handlePickedSkinUri(this, uri, selectedVer) { skinPath ->
+                viewModel.updateOfflineSkinMetadata(skinPath)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -160,13 +185,40 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupQuickModals() {
         binding.chipActiveAccount.setOnClickListener {
-            AccountsBottomSheet.show(this, this, viewModel)
+            AccountsBottomSheet.show(this, this, viewModel) {
+                openOfflineSkinDialog()
+            }
         }
         binding.chipRamSettings.setOnClickListener {
-            SettingsBottomSheet.show(this, this, viewModel)
+            openSettingsSheet()
         }
         binding.btnOpenSettings.setOnClickListener {
-            SettingsBottomSheet.show(this, this, viewModel)
+            openSettingsSheet()
+        }
+    }
+
+    private fun openOfflineSkinDialog() {
+        val active = viewModel.account.value
+        val selectedVer = viewModel.selectedVersion.value?.id
+            ?: viewModel.prefs.getSelectedVersionId()
+        OfflineSkinManager.showDialog(
+            activity = this,
+            initialUsername = active.username,
+            selectedVersionId = selectedVer,
+            onSelectPngFile = {
+                offlineSkinPickerLauncher.launch(arrayOf("image/png"))
+            },
+            onSkinChanged = { skinPath ->
+                viewModel.updateOfflineSkinMetadata(skinPath)
+            }
+        )
+    }
+
+    private fun openSettingsSheet() {
+        SettingsBottomSheet.show(this, this, viewModel) {
+            ManualJavaInstaller.showInstallDialog(this) {
+                manualJrePickerLauncher.launch(arrayOf("*/*"))
+            }
         }
     }
 
@@ -183,7 +235,12 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val update = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME) ?: return@launch
             if (isFinishing || isDestroyed) return@launch
-            binding.tvUpdateVersionText.text = "v${update.normalizedVersion} ready on GitHub"
+            val displayTag = if (update.tagName.startsWith("v", ignoreCase = true)) {
+                update.tagName
+            } else {
+                "v${update.tagName}"
+            }
+            binding.tvUpdateVersionText.text = "$displayTag ready on GitHub"
             binding.layoutUpdateBanner.visibility = View.VISIBLE
             binding.btnDownloadUpdate.setOnClickListener {
                 openExternalUrlSafely(update.htmlUrl)
@@ -360,14 +417,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateHeroCard() {
         val entry = viewModel.selectedVersion.value
+        val detail = viewModel.selectedDetail.value
         val settings = viewModel.settings.value
         val runtime = viewModel.resolveRuntimeForSelection()
-        binding.tvSelectedRuntimeBadge.text = if (settings.javaRuntimeOverride != null) {
-            "JRE ${runtime.majorVersion} (LOCKED)"
+        val requiredJava = if (entry != null) {
+            settings.javaRuntimeOverride?.majorVersion
+                ?: JavaRuntimeManager.getRequiredJavaVersion(entry.id, detail?.javaVersion?.majorVersion)
         } else {
-            "JRE ${runtime.majorVersion}"
+            settings.javaRuntimeOverride?.majorVersion ?: 21
         }
-        binding.chipRamSettings.text = "${settings.allocatedRamMb} MB"
+        binding.tvSelectedRuntimeBadge.text = if (settings.javaRuntimeOverride != null) {
+            "JRE $requiredJava (LOCKED)"
+        } else {
+            "JRE $requiredJava"
+        }
+        val effectiveRamMb = if (settings.isUltraLowEndModeEnabled) {
+            com.example.engine.PotatoModeManager.ULTRA_LOW_XMX_MB
+        } else {
+            settings.allocatedRamMb
+        }
+        binding.chipRamSettings.text = "$effectiveRamMb MB"
 
         if (entry == null) {
             binding.tvSelectedVersionTitle.text = "Select a Minecraft version"
@@ -377,12 +446,19 @@ class MainActivity : AppCompatActivity() {
 
         val installed = viewModel.repository.isVersionInstalled(entry.id)
         val is32BitIncompatible = JavaRuntimeManager(this).is32BitDevice() && runtime != JvmRuntime.JAVA_8
-        val resPct = (settings.resolutionScale * 100f).toInt()
-        binding.tvSelectedVersionTitle.text = "${entry.id} • ${entry.category.displayLabel}"
-        binding.tvSelectedRuntimeInfo.text = if (is32BitIncompatible) {
-            "32-bit ABI: ${runtime.displayName} unsupported — pick MC ≤ 1.16.5 (JRE 8)"
+        val resPct = if (settings.isUltraLowEndModeEnabled) {
+            50
         } else {
-            "${settings.renderer.name} • ${settings.gcPreset.name.replace('_', ' ')} • ${resPct}% Scale"
+            (settings.resolutionScale * 100f).toInt()
+        }
+        binding.tvSelectedVersionTitle.text = "${entry.id} • ${entry.category.displayLabel}"
+        binding.tvSelectedRuntimeInfo.text = when {
+            is32BitIncompatible ->
+                "32-bit ABI: ${runtime.displayName} unsupported — pick MC ≤ 1.16.5 (JRE 8)"
+            settings.isUltraLowEndModeEnabled ->
+                "${settings.renderer.name} • 1GB Ultra-Low Mode • ${resPct}% Scale"
+            else ->
+                "${settings.renderer.name} • ${settings.gcPreset.name.replace('_', ' ')} • ${resPct}% Scale"
         }
         binding.btnLaunchGame.setText(if (installed) R.string.btn_launch_ready else R.string.btn_launch)
     }
@@ -435,6 +511,15 @@ class MainActivity : AppCompatActivity() {
         account: AccountModel,
         killLauncher: Boolean
     ) {
+        val gameDir = com.example.engine.VersionInstaller.resolveMinecraftDir(this)
+        runCatching {
+            OfflineSkinManager.prepareSkinPackForLaunch(
+                context = this,
+                minecraftDir = gameDir,
+                isOfflineAccount = !account.isMicrosoft
+            )
+        }
+
         val settings = viewModel.settings.value
         val intent = Intent(this, GameActivity::class.java).apply {
             putExtra(GameActivity.EXTRA_VERSION_ID, detail.id)
@@ -472,11 +557,13 @@ class MainActivity : AppCompatActivity() {
             else -> ErrorCode.ERR_201
         }
         val report = buildString {
+            appendLine("Detected CPU ABI: ${preflight.detectedPrimaryAbi} (Supported: ${preflight.supportedAbis.joinToString().ifBlank { "unknown" }})")
             if (!runtimeFetchError.isNullOrBlank()) {
-                appendLine("Runtime Auto-Fetch Error:")
-                appendLine(" • $runtimeFetchError")
                 appendLine()
+                appendLine("Runtime Download / Resolution Error:")
+                appendLine(" • $runtimeFetchError")
             }
+            appendLine()
             append(preflight.formatReport())
         }
         ErrorDialogManager.showError(
@@ -484,9 +571,11 @@ class MainActivity : AppCompatActivity() {
             errorCode = errorCode,
             title = "Missing Runtime / Native Libraries",
             throwableOrMessage = report,
-            neutralButtonLabel = "Open HUD Preview",
+            neutralButtonLabel = "Manual Java Install",
             onNeutralClick = {
-                startGameActivity(detail, runtime, account, killLauncher = false)
+                com.example.engine.ManualJavaInstaller.showInstallDialog(this) {
+                    manualJrePickerLauncher.launch(arrayOf("*/*"))
+                }
             }
         )
     }

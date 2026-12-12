@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">kngoLauncher</string>
     <string name="game_process_label">kngoLauncher Engine</string>
-    <string name="app_version_badge">v2.1 BETA</string>
-    <string name="about_title">About kngoLauncher v2.1-beta</string>
+    <string name="app_version_badge">v2.2 BETA</string>
+    <string name="about_title">About kngoLauncher v2.2-beta</string>
 
     <string name="btn_discord">Discord</string>
     <string name="btn_github">GitHub</string>
@@ -37,6 +37,24 @@
     <string name="custom_jvm_title">Extra JVM Flags (Optional)</string>
     <string name="custom_jvm_hint">e.g. -Dfml.readTimeout=60</string>
     <string name="jvm_preview_title">GENERATED JVM COMMAND</string>
+    <string name="ultra_low_end_title">Ultra-Low End Mode (1GB RAM)</string>
+    <string name="ultra_low_end_desc">Offline preset: locks -Xmx600M, SerialGC, 50% scale &amp; minimal options.txt</string>
+    <string name="ultra_low_end_dialog_title">Warning: Extreme Performance Mode / تحذير: وضع التخفيف العملاق</string>
+    <string name="ultra_low_end_dialog_message">This option will drastically downgrade graphics quality to make the game playable on 1GB RAM devices. If you care about visual quality, we strongly advise against enabling it.\n\nهذا الخيار سيقوم بتخفيف جودة اللعبة ورسومياتها لدرجة مخيفة لتعمل على الأجهزة الضعيفة جداً (1GB RAM). إذا كنت تهتم بالجودة ننصحك بشدة بعدم تفعيله!</string>
+    <string name="ultra_low_end_enable">Enable / تفعيل</string>
+    <string name="ultra_low_end_cancel">Cancel / إلغاء</string>
+    <string name="ultra_low_end_toast_enabled">Ultra-Low End Mode Enabled / تم تفعيل وضع التخفيف العملاق</string>
+    <string name="manual_java_title">Manual Java Installation</string>
+    <string name="manual_java_dialog_body">1. Download the JRE archive matching your device architecture (arm64-v8a for most modern phones) from the link below.\n2. Tap \'Select JRE File\' below and choose the downloaded .tar.xz or .zip file.\n3. The launcher will automatically extract and configure it.</string>
+    <string name="manual_java_dialog_footer">Thank you for trying kngoLauncher despite the difficulty of installing Java (:</string>
+    <string name="manual_java_btn_download">Download JRE (GitHub)</string>
+    <string name="manual_java_btn_select">Select JRE File</string>
+    <string name="btn_change_offline_skin">Change Offline Skin</string>
+    <string name="offline_skin_dialog_title">Offline Skin Changer</string>
+    <string name="offline_skin_username_hint">Java username (3–16 chars)</string>
+    <string name="btn_fetch_skin">Fetch Skin</string>
+    <string name="btn_select_skin_png">Select PNG File</string>
+    <string name="btn_reset_skin">Reset to Default</string>
 
     <string name="offline_title">OFFLINE / LOCAL PROFILE</string>
     <string name="offline_hint">Player username (3–16 chars)</string>
@@ -46,6 +64,12 @@
     <string name="btn_ms_start">Sign in with Microsoft</string>
     <string name="btn_ms_verify">Complete Sign-In</string>
 
+    <string name="touch_preset_title">Touch Control Preset</string>
+    <string name="touch_preset_dialog_title">Touch Control Preset</string>
+    <string name="touch_preset_overwrite_message">Apply preset? This will replace your current button layout</string>
+    <string name="btn_apply">Apply</string>
+
+    <string name="game_control_menu">Controls</string>
     <string name="game_customize_controls">Customize HUD</string>
     <string name="game_done_customizing">Save Layout</string>
     <string name="game_reset_controls">Reset HUD</string>

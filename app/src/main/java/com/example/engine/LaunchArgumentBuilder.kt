@@ -5,6 +5,8 @@ import com.example.data.model.AccountModel
 import com.example.data.model.GcPreset
 import com.example.data.model.JvmRuntime
 import com.example.data.model.LauncherSettings
+import com.example.data.model.LibraryRule
+import com.example.data.model.VersionArgItem
 import com.example.data.model.VersionDetail
 import java.io.File
 
@@ -31,7 +33,8 @@ data class LaunchCommandSpec(
 
 /**
  * Dynamically builds the complete JVM launch flags, classpath, environment variables,
- * and Minecraft game arguments for low-end 2GB–4GB RAM Android devices.
+ * and Minecraft game arguments (supporting both legacy `minecraftArguments` and modern
+ * `arguments.game`) targeting `<minecraftDir>` (`getExternalFilesDir(null)/.minecraft`).
  */
 object LaunchArgumentBuilder {
 
@@ -41,51 +44,65 @@ object LaunchArgumentBuilder {
         windowWidth: Int = 1280,
         windowHeight: Int = 720,
         userHomePath: String = "/data/user/0/kngolauncher",
-        is32Bit: Boolean = false
+        is32Bit: Boolean = false,
+        nativesDirPath: String = ""
     ): List<String> {
         val args = mutableListOf<String>()
-        val requestedMaxMb = settings.allocatedRamMb.coerceIn(512, 2048)
-        // 32-bit ART/JVM address space cannot safely reserve >1024MB contiguous Java heap
-        val maxRamMb = if (is32Bit) requestedMaxMb.coerceAtMost(1024) else requestedMaxMb
-        val minRamMb = (maxRamMb / 2).coerceAtLeast(256)
+        if (settings.isUltraLowEndModeEnabled) {
+            args.add("-Xmx${PotatoModeManager.ULTRA_LOW_XMX_MB}M")
+            args.add("-Xms${PotatoModeManager.ULTRA_LOW_XMS_MB}M")
+            args.add("-XX:+UseSerialGC")
+            if (is32Bit) {
+                args.add("-Xss512k")
+                args.add("-XX:ReservedCodeCacheSize=128M")
+            }
+        } else {
+            val requestedMaxMb = settings.allocatedRamMb.coerceIn(512, 2048)
+            val maxRamMb = if (is32Bit) requestedMaxMb.coerceAtMost(1024) else requestedMaxMb
+            val minRamMb = (maxRamMb / 2).coerceAtLeast(256)
 
-        args.add("-Xms${minRamMb}M")
-        args.add("-Xmx${maxRamMb}M")
-        if (is32Bit) {
-            args.add("-Xss512k")
-            args.add("-XX:ReservedCodeCacheSize=128M")
-        }
-
-        when (settings.gcPreset) {
-            GcPreset.LOW_RAM_G1GC -> {
-                args.add("-XX:+UseG1GC")
-                args.add("-XX:MaxGCPauseMillis=50")
-                args.add("-XX:G1HeapRegionSize=4M")
-                args.add("-XX:G1ReservePercent=15")
-                args.add("-XX:InitiatingHeapOccupancyPercent=35")
-                args.add("-XX:+DisableExplicitGC")
+            args.add("-Xms${minRamMb}M")
+            args.add("-Xmx${maxRamMb}M")
+            if (is32Bit) {
+                args.add("-Xss512k")
+                args.add("-XX:ReservedCodeCacheSize=128M")
             }
 
-            GcPreset.SHENANDOAH_LOW_LATENCY -> {
-                if (runtime == JvmRuntime.JAVA_8) {
+            when (settings.gcPreset) {
+                GcPreset.LOW_RAM_G1GC -> {
                     args.add("-XX:+UseG1GC")
                     args.add("-XX:MaxGCPauseMillis=50")
-                } else {
-                    args.add("-XX:+UnlockExperimentalVMOptions")
-                    args.add("-XX:+UseShenandoahGC")
-                    args.add("-XX:ShenandoahGCHeuristics=compact")
+                    args.add("-XX:G1HeapRegionSize=4M")
+                    args.add("-XX:G1ReservePercent=15")
+                    args.add("-XX:InitiatingHeapOccupancyPercent=35")
+                    args.add("-XX:+DisableExplicitGC")
                 }
-            }
 
-            GcPreset.SERIAL_ULTRA_LOW -> {
-                args.add("-XX:+UseSerialGC")
-                args.add("-XX:+TieredCompilation")
-                args.add("-XX:TieredStopAtLevel=1")
+                GcPreset.SHENANDOAH_LOW_LATENCY -> {
+                    if (runtime == JvmRuntime.JAVA_8) {
+                        args.add("-XX:+UseG1GC")
+                        args.add("-XX:MaxGCPauseMillis=50")
+                    } else {
+                        args.add("-XX:+UnlockExperimentalVMOptions")
+                        args.add("-XX:+UseShenandoahGC")
+                        args.add("-XX:ShenandoahGCHeuristics=compact")
+                    }
+                }
+
+                GcPreset.SERIAL_ULTRA_LOW -> {
+                    args.add("-XX:+UseSerialGC")
+                    args.add("-XX:+TieredCompilation")
+                    args.add("-XX:TieredStopAtLevel=1")
+                }
             }
         }
 
         // LWJGL 3 + GL4ES / ANGLE / Zink translation flags
         args.add("-Dorg.lwjgl.opengl.libname=${settings.renderer.libName}")
+        if (nativesDirPath.isNotBlank()) {
+            args.add("-Djava.library.path=$nativesDirPath")
+            args.add("-Dorg.lwjgl.librarypath=$nativesDirPath")
+        }
         args.add("-Dglfwstub.windowWidth=$windowWidth")
         args.add("-Dglfwstub.windowHeight=$windowHeight")
         args.add("-Djava.awt.headless=false")
@@ -104,21 +121,12 @@ object LaunchArgumentBuilder {
 
     fun buildClasspath(context: Context, detail: VersionDetail): String {
         val entries = LinkedHashSet<String>()
-        val libRoot = File(context.filesDir, "libraries")
+        val mcDir = VersionInstaller.resolveMinecraftDir(context)
+        val libRoot = File(mcDir, "libraries")
 
         detail.libraries.forEach { lib ->
-            val rules = lib.rules
-            if (rules != null) {
-                var allowed = false
-                for (rule in rules) {
-                    val osName = rule.os?.name
-                    if (osName == null || osName == "linux") {
-                        allowed = rule.action == "allow"
-                    }
-                }
-                if (!allowed) return@forEach
-            }
-            val relPath = lib.downloads?.artifact?.path ?: return@forEach
+            if (!VersionInstaller.isLibraryAllowedOnAndroid(lib)) return@forEach
+            val relPath = VersionInstaller.resolveLibraryArtifact(lib)?.path ?: return@forEach
             val lower = relPath.lowercase()
             if (lower.contains("natives-windows") || lower.contains("natives-macos") || lower.contains("natives-osx")) {
                 return@forEach
@@ -129,8 +137,8 @@ object LaunchArgumentBuilder {
             }
         }
 
-        val clientJar = File(context.filesDir, "instances/${detail.id}/${detail.id}.jar")
-        if (clientJar.exists()) {
+        val clientJar = File(mcDir, "versions/${detail.id}/${detail.id}.jar")
+        if (clientJar.exists() && clientJar.length() > 0L) {
             entries.add(clientJar.absolutePath)
         }
         return entries.joinToString(File.pathSeparator)
@@ -145,24 +153,57 @@ object LaunchArgumentBuilder {
         val assetIndexId = detail.assetIndex?.id ?: detail.assets ?: "legacy"
         val userType = if (account.isMicrosoft) "msa" else "legacy"
 
-        // Support legacy `minecraftArguments` templates (1.6 – 1.12.2 / Old Beta wrappers)
-        val legacyTemplate = detail.minecraftArguments
-        if (!legacyTemplate.isNullOrBlank()) {
-            val resolved = legacyTemplate
-                .replace("\${auth_player_name}", account.username)
-                .replace("\${version_name}", detail.id)
-                .replace("\${game_directory}", gameDir.absolutePath)
-                .replace("\${assets_root}", assetsDir.absolutePath)
-                .replace("\${game_assets}", assetsDir.absolutePath)
-                .replace("\${assets_index_name}", assetIndexId)
-                .replace("\${auth_uuid}", account.uuid)
-                .replace("\${auth_access_token}", account.accessToken)
-                .replace("\${user_type}", userType)
-                .replace("\${version_type}", detail.type)
-                .replace("\${user_properties}", "{}")
-            return resolved.split("\\s+".toRegex()).filter { it.isNotBlank() }
+        fun substitutePlaceholders(token: String): String = token
+            .replace("\${auth_player_name}", account.username)
+            .replace("\${version_name}", detail.id)
+            .replace("\${game_directory}", gameDir.absolutePath)
+            .replace("\${assets_root}", assetsDir.absolutePath)
+            .replace("\${game_assets}", assetsDir.absolutePath)
+            .replace("\${assets_index_name}", assetIndexId)
+            .replace("\${auth_uuid}", account.uuid)
+            .replace("\${auth_access_token}", account.accessToken)
+            .replace("\${auth_xuid}", "0")
+            .replace("\${clientid}", "kngolauncher")
+            .replace("\${user_type}", userType)
+            .replace("\${version_type}", detail.type)
+            .replace("\${user_properties}", "{}")
+
+        // 1. Modern JSON `arguments.game` (1.13+ through 1.21.x & 26.x)
+        val modernGameArgs = detail.arguments?.game.orEmpty()
+        if (modernGameArgs.isNotEmpty()) {
+            val resolvedArgs = mutableListOf<String>()
+            for (item in modernGameArgs) {
+                when (item) {
+                    is VersionArgItem.Literal -> {
+                        if (item.value.isNotBlank()) {
+                            resolvedArgs.add(substitutePlaceholders(item.value))
+                        }
+                    }
+                    is VersionArgItem.Conditional -> {
+                        if (evaluateArgRules(item.rules)) {
+                            item.values.forEach { raw ->
+                                if (raw.isNotBlank()) {
+                                    resolvedArgs.add(substitutePlaceholders(raw))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (resolvedArgs.isNotEmpty()) {
+                return resolvedArgs
+            }
         }
 
+        // 2. Legacy `minecraftArguments` templates (Old Alpha/Beta wrappers, 1.6 – 1.12.2)
+        val legacyTemplate = detail.minecraftArguments
+        if (!legacyTemplate.isNullOrBlank()) {
+            return substitutePlaceholders(legacyTemplate)
+                .split("\\s+".toRegex())
+                .filter { it.isNotBlank() }
+        }
+
+        // 3. Fallback when JSON omits explicit argument template
         return listOf(
             "--username", account.username,
             "--version", detail.id,
@@ -174,6 +215,24 @@ object LaunchArgumentBuilder {
             "--userType", userType,
             "--versionType", detail.type
         )
+    }
+
+    private fun evaluateArgRules(rules: List<LibraryRule>): Boolean {
+        if (rules.isEmpty()) return true
+        var allowed = false
+        for (rule in rules) {
+            val features = rule.features
+            if (features != null && features.values.any { it }) {
+                // Skip demo mode, custom resolution, and quick-play conditional flags
+                continue
+            }
+            val osName = rule.os?.name?.lowercase()
+            val applies = osName == null || osName == "linux"
+            if (applies) {
+                allowed = rule.action == "allow"
+            }
+        }
+        return allowed
     }
 
     fun buildEnvironmentVariables(
@@ -189,16 +248,17 @@ object LaunchArgumentBuilder {
             add("$runtimeDirPath/lib/server")
             add("$runtimeDirPath/lib/jli")
         }.joinToString(":")
+        val useLowMemGl = lowEndGpuCompatMode || settings.isUltraLowEndModeEnabled
         val env = linkedMapOf(
             "JAVA_HOME" to runtimeDirPath,
             "LIBGL_ES" to (libGlEsOverride ?: settings.renderer.glesVersion),
-            "LIBGL_MIPMAP" to if (lowEndGpuCompatMode) "0" else "3",
+            "LIBGL_MIPMAP" to if (useLowMemGl) "0" else "3",
             "LIBGL_NORMALIZE" to "1",
             "POJAV_RENDERER" to settings.renderer.name,
-            "MESA_GL_VERSION_OVERRIDE" to if (lowEndGpuCompatMode) "2.1" else "4.3",
+            "MESA_GL_VERSION_OVERRIDE" to if (useLowMemGl) "2.1" else "4.3",
             "LD_LIBRARY_PATH" to ldPaths
         )
-        if (lowEndGpuCompatMode) {
+        if (useLowMemGl) {
             env["LIBGL_NOERROR"] = "1"
             env["LIBGL_SHRINK"] = "1"
         }
@@ -220,8 +280,17 @@ object LaunchArgumentBuilder {
         val runtimeManager = JavaRuntimeManager(context)
         val runtimeDir = runtimeManager.runtimeDir(runtime)
         val nativesDir = runtimeManager.nativesDir()
-        val gameDir = File(context.filesDir, "instances/${detail.id}")
-        val assetsDir = File(context.filesDir, "assets")
+        val mcDir = VersionInstaller.resolveMinecraftDir(context)
+        val gameDir = mcDir
+        val assetsDir = File(mcDir, "assets")
+
+        runCatching {
+            OfflineSkinManager.prepareSkinPackForLaunch(
+                context = context,
+                minecraftDir = gameDir,
+                isOfflineAccount = !account.isMicrosoft
+            )
+        }
 
         return LaunchCommandSpec(
             runtime = runtime,
@@ -230,8 +299,9 @@ object LaunchArgumentBuilder {
                 runtime = runtime,
                 windowWidth = windowWidth,
                 windowHeight = windowHeight,
-                userHomePath = context.filesDir.absolutePath,
-                is32Bit = is32Bit
+                userHomePath = mcDir.absolutePath,
+                is32Bit = is32Bit,
+                nativesDirPath = nativesDir.absolutePath
             ),
             classpath = buildClasspath(context, detail),
             mainClass = detail.mainClass,

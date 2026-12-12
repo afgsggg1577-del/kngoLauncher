@@ -109,6 +109,24 @@ class AccountRepository(
         return Result.success(model)
     }
 
+    @Synchronized
+    fun updateOfflineAccountSkin(skinPath: String?): AccountsStore {
+        val current = loadStore()
+        val updatedAccounts = current.accounts.map { acc ->
+            if (!acc.isMicrosoft) {
+                acc.copy(skinUrl = skinPath)
+            } else {
+                acc
+            }
+        }
+        val next = current.copy(accounts = updatedAccounts)
+        saveStore(next)
+        return next
+    }
+
+    fun hasCustomOfflineSkin(): Boolean =
+        com.example.engine.OfflineSkinManager.hasCustomSkin(context)
+
     private fun saveStore(store: AccountsStore) {
         accountsFile.parentFile?.mkdirs()
         val tmp = File(accountsFile.parentFile, "$ACCOUNTS_FILE_NAME.tmp")

@@ -177,13 +177,18 @@ class JavaRuntimeManager(private val context: Context) {
     fun findJvmLibrary(runtime: JvmRuntime): File? {
         val dir = runtimeDir(runtime)
         val arch = jreSubArchFolder()
-        return listOf(
+        val direct = listOf(
             File(dir, "lib/server/libjvm.so"),
             File(dir, "lib/$arch/server/libjvm.so"),
             File(dir, "lib/$arch/client/libjvm.so"),
             File(dir, "jre/lib/$arch/server/libjvm.so"),
             File(dir, "jre/lib/server/libjvm.so")
         ).firstOrNull { it.exists() && it.isFile }
+        if (direct != null) return direct
+        if (!dir.exists()) return null
+        return dir.walkTopDown()
+            .maxDepth(5)
+            .firstOrNull { it.isFile && it.name == "libjvm.so" }
     }
 
     fun expectedGl4esLibraryPath(rendererLibName: String = "libgl4es_114.so"): File {
@@ -291,9 +296,9 @@ class JavaRuntimeManager(private val context: Context) {
 
     /**
      * Checks whether the required JRE and PojavLauncher native `.so` libraries exist locally.
-     * If missing, resolves URLs via [PojavRuntimeFetcher], downloads archives via [AssetDownloader],
-     * extracts `.tar.xz` via Apache Commons Compress + XZ, extracts `.so` files to
-     * `filesDir/natives/<arch>/`, and assigns executable permissions.
+     * If missing, resolves URLs via [PojavRuntimeFetcher] (Pojav + FCL-Runtime fallback),
+     * downloads archives via manual-redirect `HttpURLConnection`, extracts `.tar.xz` / `.zip`,
+     * extracts `.so` files to `filesDir/natives/<arch>/`, and assigns executable permissions.
      */
     suspend fun ensureRuntimeAndNativesInstalled(
         runtime: JvmRuntime,
@@ -316,7 +321,7 @@ class JavaRuntimeManager(private val context: Context) {
                     currentFileName = runtime.directoryName,
                     completedFiles = 0,
                     totalFiles = (if (needsJre) 1 else 0) + (if (missingNatives.isNotEmpty()) 1 else 0),
-                    statusMessage = "Fetching PojavLauncher Runtime & GL4ES..."
+                    statusMessage = "Resolving Android Runtime & GL4ES ($archFolder)..."
                 )
                 onProgress?.invoke(initStatus)
             }
@@ -329,22 +334,38 @@ class JavaRuntimeManager(private val context: Context) {
                     resolvedCompatibilityNotice = jreDesc.compatibilityNotice
                 }
                 val archiveFile = File(cacheDir, jreDesc.fileName)
-                assetDownloader.downloadAll(
-                    entries = listOf(
-                        DownloadEntry(
-                            url = jreDesc.downloadUrl,
-                            destination = archiveFile,
-                            expectedSize = jreDesc.expectedSize,
-                            label = jreDesc.fileName
+                val phaseLabel = if (jreDesc.isUnsupportedOn32Bit) {
+                    "32-bit fallback: Fetching Java 8 ($archFolder)..."
+                } else {
+                    "Fetching ${targetRuntime.displayName} ($archFolder)..."
+                }
+                var lastEmit = 0L
+                val startTime = System.currentTimeMillis()
+                fetcher.downloadFileWithManualRedirects(
+                    initialUrl = jreDesc.downloadUrl,
+                    destination = archiveFile,
+                    detectedAbi = archFolder
+                ) { downloaded, total ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmit >= 100L || (total > 0L && downloaded >= total)) {
+                        lastEmit = now
+                        val elapsed = ((now - startTime) / 1000.0).coerceAtLeast(0.25)
+                        val speed = (downloaded / elapsed).toLong()
+                        assetDownloader.publishStatus(
+                            DownloadProgress(
+                                isDownloading = true,
+                                currentFileName = jreDesc.fileName,
+                                completedFiles = 0,
+                                totalFiles = 2,
+                                downloadedBytes = downloaded,
+                                totalBytes = total.coerceAtLeast(jreDesc.expectedSize).coerceAtLeast(downloaded),
+                                speedBytesPerSec = speed,
+                                statusMessage = phaseLabel
+                            ),
+                            onProgress
                         )
-                    ),
-                    phaseLabel = if (jreDesc.isUnsupportedOn32Bit) {
-                        "32-bit fallback: Fetching Java 8 & GL4ES..."
-                    } else {
-                        "Fetching PojavLauncher Runtime & GL4ES..."
-                    },
-                    onProgress = onProgress
-                ).getOrThrow()
+                    }
+                }
 
                 onProgress?.invoke(
                     DownloadProgress(
@@ -352,7 +373,7 @@ class JavaRuntimeManager(private val context: Context) {
                         currentFileName = jreDesc.fileName,
                         completedFiles = 1,
                         totalFiles = 2,
-                        statusMessage = "Extracting ${targetRuntime.displayName} (.tar.xz)..."
+                        statusMessage = "Extracting ${targetRuntime.displayName}..."
                     )
                 )
                 installRuntimeArchive(archiveFile, targetRuntime).getOrThrow()
@@ -362,18 +383,33 @@ class JavaRuntimeManager(private val context: Context) {
             if (missingNatives.isNotEmpty()) {
                 val nativesDesc = fetcher.resolvePojavNativesBundle(primaryAbi)
                 val bundleFile = File(cacheDir, nativesDesc.assetName)
-                assetDownloader.downloadAll(
-                    entries = listOf(
-                        DownloadEntry(
-                            url = nativesDesc.downloadUrl,
-                            destination = bundleFile,
-                            expectedSize = nativesDesc.expectedSize,
-                            label = nativesDesc.assetName
+                var lastEmit = 0L
+                val startTime = System.currentTimeMillis()
+                fetcher.downloadFileWithManualRedirects(
+                    initialUrl = nativesDesc.downloadUrl,
+                    destination = bundleFile,
+                    detectedAbi = archFolder
+                ) { downloaded, total ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmit >= 100L || (total > 0L && downloaded >= total)) {
+                        lastEmit = now
+                        val elapsed = ((now - startTime) / 1000.0).coerceAtLeast(0.25)
+                        val speed = (downloaded / elapsed).toLong()
+                        assetDownloader.publishStatus(
+                            DownloadProgress(
+                                isDownloading = true,
+                                currentFileName = nativesDesc.assetName,
+                                completedFiles = 1,
+                                totalFiles = 2,
+                                downloadedBytes = downloaded,
+                                totalBytes = total.coerceAtLeast(nativesDesc.expectedSize).coerceAtLeast(downloaded),
+                                speedBytesPerSec = speed,
+                                statusMessage = "Fetching GL4ES & LWJGL natives ($archFolder)..."
+                            ),
+                            onProgress
                         )
-                    ),
-                    phaseLabel = "Fetching PojavLauncher Runtime & GL4ES...",
-                    onProgress = onProgress
-                ).getOrThrow()
+                    }
+                }
 
                 onProgress?.invoke(
                     DownloadProgress(
@@ -480,8 +516,10 @@ class JavaRuntimeManager(private val context: Context) {
     }
 
     /**
-     * Dynamically loads extracted native graphics & LWJGL libraries using `System.load(absolutePath)`
-     * wrapped in `try-catch` blocks so missing/incompatible `.so` files never crash the app.
+     * Validates extracted native graphics & LWJGL libraries (ELF header, permissions,
+     * and safe C++ `dlopen` for non-HotSpot-JNI renderer/audio libraries) without calling
+     * ART `System.load()` on HotSpot JNI libraries such as `libpojavexec.so` or `liblwjgl*.so`
+     * whose `JNI_OnLoad` expects `org.lwjgl.glfw.CallbackBridge` inside HotSpot.
      */
     fun loadNativesDynamically(
         rendererLibName: String = "libgl4es_114.so",
@@ -490,31 +528,41 @@ class JavaRuntimeManager(private val context: Context) {
         val loaded = mutableListOf<String>()
         val failed = linkedMapOf<String, String>()
 
-        val libsToLoad = LinkedHashSet<String>().apply {
+        val libsToVerify = LinkedHashSet<String>().apply {
             addAll(REQUIRED_POJAV_NATIVES)
             if (rendererLibName.endsWith(".so")) {
                 add(rendererLibName)
             }
         }
 
-        libsToLoad.forEach { libName ->
+        libsToVerify.forEach { libName ->
             val file = findNativeLibrary(libName)
             if (file == null || !file.exists()) {
                 val err = "Missing native library $libName in ${nativesDir().absolutePath}"
                 failed[libName] = err
-                onLog?.invoke("[NativeLoad/ERROR] $err")
+                onLog?.invoke("[NativeCheck/MISSING] $err")
+                return@forEach
+            }
+            if (!isValidElfBinary(file)) {
+                val err = "Corrupted or invalid ELF binary: ${file.absolutePath}"
+                failed[libName] = err
+                onLog?.invoke("[NativeCheck/INVALID] $err")
                 return@forEach
             }
             markFileExecutable(file)
-            try {
-                System.load(file.absolutePath)
-                loaded.add(file.absolutePath)
-                onLog?.invoke("[NativeLoad/OK] System.load(${file.absolutePath})")
-            } catch (t: Throwable) {
-                val detail = "${t::class.java.simpleName}: ${t.message ?: "dlopen failed"}"
-                failed[libName] = detail
-                onLog?.invoke("[NativeLoad/FAIL] ${file.absolutePath} -> $detail")
+
+            // Only dlopen pure C/GLES/Audio libs in ART process; HotSpot/LWJGL JNI libs
+            // (libpojavexec.so, liblwjgl.so, liblwjgl_opengl.so) are resolved by HotSpot via LD_LIBRARY_PATH.
+            if (libName !in HOTSPOT_JNI_LIBS) {
+                val dlErr = JvmBridge.safeVerifyDlopen(file.absolutePath)
+                if (!dlErr.isNullOrBlank()) {
+                    failed[libName] = "dlopen error: $dlErr"
+                    onLog?.invoke("[NativeCheck/FAIL] ${file.absolutePath} -> $dlErr")
+                    return@forEach
+                }
             }
+            loaded.add(file.absolutePath)
+            onLog?.invoke("[NativeCheck/OK] ${file.absolutePath}")
         }
 
         return NativeLoadResult(
@@ -522,6 +570,21 @@ class JavaRuntimeManager(private val context: Context) {
             loadedLibraries = loaded,
             failedLibraries = failed
         )
+    }
+
+    fun isValidElfBinary(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() < 64L) return false
+        return runCatching {
+            FileInputStream(file).use { fis ->
+                val magic = ByteArray(4)
+                val read = fis.read(magic)
+                read == 4 &&
+                    magic[0] == 0x7F.toByte() &&
+                    magic[1] == 'E'.code.toByte() &&
+                    magic[2] == 'L'.code.toByte() &&
+                    magic[3] == 'F'.code.toByte()
+            }
+        }.getOrDefault(false)
     }
 
     /**
@@ -682,29 +745,80 @@ class JavaRuntimeManager(private val context: Context) {
             "libpojavexec.so"
         )
 
+        val HOTSPOT_JNI_LIBS = setOf(
+            "libpojavexec.so",
+            "liblwjgl.so",
+            "liblwjgl_opengl.so"
+        )
+
+        private val SNAPSHOT_REGEX = Regex("^(\\d{2})w\\d{2}[a-z].*$")
+
+        /**
+         * Single shared helper used across VersionAdapter, Active Instance card, and VersionInstaller
+         * so displayed JRE badges and launched JRE runtimes always match:
+         * - 1.20.5+, 1.21.x, 26.x, modern snapshots, or manifestJavaMajor >= 21 -> JRE 21
+         * - 1.17 .. 1.20.4 or manifestJavaMajor == 16 / 17 -> JRE 17
+         * - 1.16.5 and older (including Beta / Alpha / Classic) -> JRE 8
+         */
+        fun getRequiredJavaVersion(versionId: String, manifestJavaMajor: Int? = null): Int {
+            if (manifestJavaMajor != null) {
+                return when {
+                    manifestJavaMajor >= 21 -> 21
+                    manifestJavaMajor >= 16 -> 17
+                    else -> 8
+                }
+            }
+
+            val lower = versionId.trim().lowercase()
+            if (lower.isEmpty()) return 21
+
+            if (lower.startsWith("b1.") ||
+                lower.startsWith("a1.") ||
+                lower.startsWith("c0.") ||
+                lower.startsWith("rd-") ||
+                lower.startsWith("inf-") ||
+                lower.startsWith("in-")
+            ) {
+                return 8
+            }
+
+            SNAPSHOT_REGEX.matchEntire(lower)?.let { match ->
+                val yy = match.groupValues[1].toIntOrNull() ?: 25
+                return when {
+                    yy >= 24 -> 21
+                    yy >= 21 -> 17
+                    else -> 8
+                }
+            }
+
+            val parts = lower.split(".")
+            val major = parts.getOrNull(0)?.takeWhile { it.isDigit() }?.toIntOrNull()
+            val minor = parts.getOrNull(1)?.takeWhile { it.isDigit() }?.toIntOrNull()
+            val patch = parts.getOrNull(2)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
+
+            return when {
+                major == null -> 21
+                major >= 2 -> 21 // Covers 26.x, 27.x, and new year-based releases/snapshots
+                major == 0 -> 8
+                minor == null -> 21
+                minor >= 21 -> 21
+                minor == 20 && patch >= 5 -> 21
+                minor >= 17 -> 17
+                else -> 8
+            }
+        }
+
         fun selectRuntimeForVersion(
             versionId: String,
             versionType: String,
             manifestJavaMajor: Int?
         ): JvmRuntime {
-            if (manifestJavaMajor != null) {
-                return when {
-                    manifestJavaMajor >= 21 -> JvmRuntime.JAVA_21
-                    manifestJavaMajor >= 17 -> JvmRuntime.JAVA_17
-                    else -> JvmRuntime.JAVA_8
-                }
-            }
-            if (versionType == "old_beta" || versionType == "old_alpha") {
+            if (manifestJavaMajor == null && (versionType == "old_beta" || versionType == "old_alpha")) {
                 return JvmRuntime.JAVA_8
             }
-            val parts = versionId.split(".")
-            val minor = parts.getOrNull(1)?.toIntOrNull()
-            val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
-            return when {
-                minor == null -> JvmRuntime.JAVA_21
-                minor >= 21 -> JvmRuntime.JAVA_21
-                minor == 20 && patch >= 5 -> JvmRuntime.JAVA_21
-                minor >= 17 -> JvmRuntime.JAVA_17
+            return when (getRequiredJavaVersion(versionId, manifestJavaMajor)) {
+                21 -> JvmRuntime.JAVA_21
+                17 -> JvmRuntime.JAVA_17
                 else -> JvmRuntime.JAVA_8
             }
         }

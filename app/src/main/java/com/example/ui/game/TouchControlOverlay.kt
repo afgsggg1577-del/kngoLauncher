@@ -6,18 +6,22 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import com.example.data.prefs.TouchControlPrefs
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 
 /**
  * Zero-lag single-View Canvas HUD overlay optimized for 2GB–4GB RAM Android phones.
  * - Draws all virtual buttons & optional inventory cursor directly on Canvas (no child ViewGroups).
  * - Pre-allocates all Paint, Path, RectF, and pointer-tracking arrays (zero GC churn per frame).
- * - Supports full multi-touch (simultaneous WASD + camera look + jump/attack).
+ * - Pre-computes button pixel bounds ONLY on preset load, edit gestures, or `onSizeChanged()`.
+ * - Supports multi-touch WASD + camera look, Toggle Sprint (`GLFW_KEY_LEFT_CONTROL` #1BD96A active state),
+ *   F5 Perspective Toggle (`GLFW_KEY_F5`), and toggle/hold Sneak (`GLFW_KEY_LEFT_SHIFT`).
  */
 class TouchControlOverlay @JvmOverloads constructor(
     context: Context,
@@ -31,12 +35,17 @@ class TouchControlOverlay @JvmOverloads constructor(
 
     var inputBridge: InputBridge? = null
     var onHudMessage: ((String) -> Unit)? = null
+    var onCustomModification: (() -> Unit)? = null
 
     private val prefs = TouchControlPrefs(context)
     private var buttons: List<TouchButtonModel> = prefs.loadLayout()
 
-    private var globalOpacity: Float = prefs.getOpacity()
-    private var globalScale: Float = prefs.getScale()
+    private var globalOpacity: Float = prefs.getOpacity(
+        fallback = ControlPresetManager.getActivePreset(context).defaultOpacity
+    )
+    private var globalScale: Float = prefs.getScale(
+        fallback = ControlPresetManager.getActivePreset(context).defaultScale
+    )
     private val density: Float = resources.displayMetrics.density
 
     var isEditMode: Boolean = false
@@ -67,6 +76,8 @@ class TouchControlOverlay @JvmOverloads constructor(
     private val pointerDownX = FloatArray(MAX_POINTERS)
     private val pointerDownY = FloatArray(MAX_POINTERS)
     private val pointerMovedDist = FloatArray(MAX_POINTERS)
+    private val pointerDownTimeMs = LongArray(MAX_POINTERS)
+    private val pointerPreToggleState = BooleanArray(MAX_POINTERS)
 
     // Edit mode drag & two-finger pinch resize state
     private var selectedEditIndex: Int = -1
@@ -76,6 +87,9 @@ class TouchControlOverlay @JvmOverloads constructor(
     private var pinchStartDist: Float = 0f
     private var pinchStartW: Float = 0f
     private var pinchStartH: Float = 0f
+    private var pinchStartRelW: Float = 0f
+    private var pinchStartRelH: Float = 0f
+    private var didModifyInEditGesture: Boolean = false
 
     // Pre-allocated Paints & Path (zero allocations inside onDraw)
     private val buttonFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -86,12 +100,12 @@ class TouchControlOverlay @JvmOverloads constructor(
         strokeWidth = 1.5f * density
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EAF0F6")
+        color = COLOR_TEXT_PRIMARY
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
     private val editBannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#F59E0B")
+        color = COLOR_AMBER
         textAlign = Paint.Align.CENTER
         textSize = 13f * density
         isFakeBoldText = true
@@ -101,7 +115,7 @@ class TouchControlOverlay @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val cursorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#0D1318")
+        color = COLOR_BG_OBSIDIAN
         style = Paint.Style.STROKE
         strokeWidth = 2f * density
     }
@@ -132,13 +146,32 @@ class TouchControlOverlay @JvmOverloads constructor(
     private fun recomputeButtonBounds(viewWidth: Int = width, viewHeight: Int = height) {
         if (viewWidth <= 0 || viewHeight <= 0) return
         for (i in buttons.indices) {
-            val btn = buttons[i]
-            val bw = btn.widthDp * density * globalScale
-            val bh = btn.heightDp * density * globalScale
-            val left = (btn.xFraction * viewWidth).coerceIn(0f, (viewWidth - bw).coerceAtLeast(0f))
-            val top = (btn.yFraction * viewHeight).coerceIn(0f, (viewHeight - bh).coerceAtLeast(0f))
-            btn.drawBounds.set(left, top, left + bw, top + bh)
+            buttons[i].updateDrawBounds(viewWidth, viewHeight, density, globalScale)
         }
+    }
+
+    fun loadPresetLayout(
+        newButtons: List<TouchButtonModel>,
+        opacity: Float,
+        scale: Float
+    ) {
+        releaseAllActivePointers()
+        buttons = newButtons
+        globalOpacity = opacity.coerceIn(0.20f, 1.0f)
+        globalScale = scale.coerceIn(0.70f, 1.45f)
+        selectedEditIndex = -1
+        recomputeButtonBounds()
+        invalidate()
+    }
+
+    fun reloadFromPrefs() {
+        releaseAllActivePointers()
+        buttons = prefs.loadLayout()
+        globalOpacity = prefs.getOpacity(ControlPresetManager.getActivePreset(context).defaultOpacity)
+        globalScale = prefs.getScale(ControlPresetManager.getActivePreset(context).defaultScale)
+        selectedEditIndex = -1
+        recomputeButtonBounds()
+        invalidate()
     }
 
     fun applyConfig(opacity: Float, scale: Float, persist: Boolean = true) {
@@ -156,45 +189,70 @@ class TouchControlOverlay @JvmOverloads constructor(
     fun getCurrentScale(): Float = globalScale
 
     fun resetToDefaultLayout() {
-        prefs.resetLayout(buttons)
-        buttons = TouchButtonModel.defaultLayout()
-        globalOpacity = 0.72f
-        globalScale = 1.0f
-        selectedEditIndex = -1
-        recomputeButtonBounds()
-        invalidate()
+        releaseAllActivePointers()
+        ControlPresetManager.applyPresetImmediately(
+            context = context,
+            preset = ControlPreset.SURVIVAL,
+            overlay = this,
+            syncLauncherSettings = true
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val baseAlpha = if (isEditMode) 235 else (globalOpacity * 255f).toInt().coerceIn(45, 255)
-        labelPaint.textSize = 12f * density * globalScale
-        val textOffsetY = -(labelPaint.descent() + labelPaint.ascent()) * 0.5f
+        val defaultTextSize = 12f * density * globalScale
 
         for (i in buttons.indices) {
             val btn = buttons[i]
             val rect = btn.drawBounds
-            val isToggleActive = btn.actionType == TouchActionType.TOGGLE_CURSOR_MODE && isCursorMode
+            val isCursorToggleActive = btn.actionType == TouchActionType.TOGGLE_CURSOR_MODE && isCursorMode
+            val isKeyToggleActive = (btn.actionType == TouchActionType.TOGGLE_KEY ||
+                btn.actionType == TouchActionType.TOGGLE_OR_HOLD_KEY) && btn.isToggled
+            val isActiveHighlight = isCursorToggleActive || isKeyToggleActive
             val isEditSelected = isEditMode && i == selectedEditIndex
 
             when {
                 isEditSelected -> {
                     buttonFillPaint.color = COLOR_EDIT_SELECTED_BG
                     buttonStrokePaint.color = COLOR_AMBER
+                    labelPaint.color = COLOR_TEXT_PRIMARY
                 }
-                btn.isPressed || isToggleActive -> {
+                isActiveHighlight -> {
+                    buttonFillPaint.color = COLOR_EMERALD
+                    buttonStrokePaint.color = COLOR_EMERALD
+                    labelPaint.color = COLOR_TEXT_ON_EMERALD
+                }
+                btn.isPressed -> {
                     buttonFillPaint.color = COLOR_PRESSED_BG
                     buttonStrokePaint.color = COLOR_EMERALD
+                    labelPaint.color = COLOR_TEXT_PRIMARY
                 }
                 else -> {
                     buttonFillPaint.color = COLOR_IDLE_BG
-                    buttonStrokePaint.color = COLOR_EMERALD_STROKE
+                    buttonStrokePaint.color = COLOR_IDLE_STROKE
+                    labelPaint.color = COLOR_TEXT_PRIMARY
                 }
             }
 
-            buttonFillPaint.alpha = if (btn.isPressed || isToggleActive) 220 else baseAlpha
-            buttonStrokePaint.alpha = if (isEditMode) 255 else (baseAlpha + 30).coerceAtMost(255)
-            labelPaint.alpha = if (isEditMode) 255 else (baseAlpha + 40).coerceAtMost(255)
+            buttonFillPaint.alpha = when {
+                isActiveHighlight -> 225
+                btn.isPressed -> 220
+                else -> baseAlpha
+            }
+            buttonStrokePaint.alpha = when {
+                isEditMode || isActiveHighlight || btn.isPressed -> 255
+                else -> (baseAlpha + 45).coerceAtMost(255)
+            }
+            labelPaint.alpha = if (isEditMode || isActiveHighlight) 255 else (baseAlpha + 55).coerceAtMost(255)
+
+            val slotTextSize = if (btn.widthIsScreenRatio) {
+                min(defaultTextSize, rect.height() * 0.42f).coerceAtLeast(9f * density)
+            } else {
+                min(defaultTextSize, rect.width() * 0.34f).coerceAtLeast(9f * density)
+            }
+            labelPaint.textSize = slotTextSize
+            val textOffsetY = -(labelPaint.descent() + labelPaint.ascent()) * 0.5f
 
             canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, buttonFillPaint)
             canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, buttonStrokePaint)
@@ -240,6 +298,7 @@ class TouchControlOverlay @JvmOverloads constructor(
                 val hitIdx = findButtonAt(x, y)
                 selectedEditIndex = hitIdx
                 pinchActive = false
+                didModifyInEditGesture = false
                 if (hitIdx >= 0) {
                     val rect = buttons[hitIdx].drawBounds
                     editDragOffsetX = x - rect.left
@@ -256,6 +315,8 @@ class TouchControlOverlay @JvmOverloads constructor(
                     pinchStartDist = pointerDistance(event).coerceAtLeast(10f)
                     pinchStartW = btn.widthDp
                     pinchStartH = btn.heightDp
+                    pinchStartRelW = btn.relWidth
+                    pinchStartRelH = btn.relHeight
                 }
                 return true
             }
@@ -266,9 +327,16 @@ class TouchControlOverlay @JvmOverloads constructor(
                     val btn = buttons[idx]
                     if (pinchActive && event.pointerCount >= 2) {
                         val ratio = (pointerDistance(event) / pinchStartDist).coerceIn(0.6f, 1.8f)
-                        btn.widthDp = (pinchStartW * ratio).coerceIn(48f, 128f)
-                        btn.heightDp = (pinchStartH * ratio).coerceIn(48f, 128f)
+                        btn.widthDp = (pinchStartW * ratio).coerceIn(32f, 140f)
+                        btn.heightDp = (pinchStartH * ratio).coerceIn(32f, 140f)
+                        if (pinchStartRelW > 0f) {
+                            btn.relWidth = (pinchStartRelW * ratio).coerceIn(0.03f, 0.35f)
+                        }
+                        if (pinchStartRelH > 0f) {
+                            btn.relHeight = (pinchStartRelH * ratio).coerceIn(0.05f, 0.35f)
+                        }
                         recomputeButtonBounds()
+                        didModifyInEditGesture = true
                     } else if (!pinchActive) {
                         val vw = width.coerceAtLeast(1).toFloat()
                         val vh = height.coerceAtLeast(1).toFloat()
@@ -279,6 +347,7 @@ class TouchControlOverlay @JvmOverloads constructor(
                         btn.xFraction = newLeft / vw
                         btn.yFraction = newTop / vh
                         recomputeButtonBounds()
+                        didModifyInEditGesture = true
                     }
                     invalidate()
                 }
@@ -293,9 +362,12 @@ class TouchControlOverlay @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (selectedEditIndex >= 0) {
-                    prefs.saveButton(buttons[selectedEditIndex])
+                if (selectedEditIndex >= 0 && didModifyInEditGesture) {
+                    prefs.saveButton(buttons[selectedEditIndex], buttons)
+                    prefs.setHasCustomControlModifications(true)
+                    onCustomModification?.invoke()
                 }
+                didModifyInEditGesture = false
                 pinchActive = false
                 invalidate()
                 return true
@@ -319,11 +391,12 @@ class TouchControlOverlay @JvmOverloads constructor(
                 pointerLastX[slot] = x
                 pointerLastY[slot] = y
                 pointerMovedDist[slot] = 0f
+                pointerDownTimeMs[slot] = SystemClock.uptimeMillis()
 
                 val hitIdx = findButtonAt(x, y)
                 if (hitIdx >= 0) {
                     pointerBindings[slot] = hitIdx
-                    pressButton(hitIdx)
+                    pressButton(hitIdx, slot)
                 } else {
                     pointerBindings[slot] = BIND_LOOK_PAD
                 }
@@ -408,25 +481,48 @@ class TouchControlOverlay @JvmOverloads constructor(
         return super.onTouchEvent(event)
     }
 
-    private fun pressButton(index: Int) {
+    private fun pressButton(index: Int, slot: Int) {
         val btn = buttons[index]
-        if (btn.actionType == TouchActionType.TOGGLE_CURSOR_MODE) {
-            isCursorMode = !isCursorMode
-            btn.isPressed = true
-            onHudMessage?.invoke(
-                if (isCursorMode) "[HUD] Switched to Cursor Mode (Inventory/Chests)"
-                else "[HUD] Switched to Camera Look Mode"
-            )
-            return
-        }
-        if (!btn.isPressed) {
-            btn.isPressed = true
-            when (btn.actionType) {
-                TouchActionType.KEY -> {
+        when (btn.actionType) {
+            TouchActionType.TOGGLE_CURSOR_MODE -> {
+                isCursorMode = !isCursorMode
+                btn.isPressed = true
+                onHudMessage?.invoke(
+                    if (isCursorMode) "[HUD] Switched to Cursor Mode (Inventory/Chests)"
+                    else "[HUD] Switched to Camera Look Mode"
+                )
+            }
+            TouchActionType.TOGGLE_KEY -> {
+                if (!btn.isPressed) {
+                    btn.isPressed = true
+                    btn.isToggled = !btn.isToggled
+                    inputBridge?.sendKeyEvent(btn.glfwCode, btn.isToggled)
+                    onHudMessage?.invoke(
+                        "[Input] ${btn.label} TOGGLE=${if (btn.isToggled) "ON" else "OFF"} (GLFW=${btn.glfwCode})"
+                    )
+                }
+            }
+            TouchActionType.TOGGLE_OR_HOLD_KEY -> {
+                if (!btn.isPressed) {
+                    btn.isPressed = true
+                    pointerPreToggleState[slot] = btn.isToggled
+                    if (!btn.isToggled) {
+                        btn.isToggled = true
+                        inputBridge?.sendKeyEvent(btn.glfwCode, true)
+                        onHudMessage?.invoke("[Input] ${btn.label} DOWN (GLFW=${btn.glfwCode})")
+                    }
+                }
+            }
+            TouchActionType.KEY -> {
+                if (!btn.isPressed) {
+                    btn.isPressed = true
                     inputBridge?.sendKeyEvent(btn.glfwCode, true)
                     onHudMessage?.invoke("[Input] ${btn.label} DOWN (GLFW=${btn.glfwCode})")
                 }
-                TouchActionType.MOUSE_BUTTON -> {
+            }
+            TouchActionType.MOUSE_BUTTON -> {
+                if (!btn.isPressed) {
+                    btn.isPressed = true
                     inputBridge?.sendMouseEvent(
                         x = if (isCursorMode) cursorX else 0f,
                         y = if (isCursorMode) cursorY else 0f,
@@ -436,7 +532,6 @@ class TouchControlOverlay @JvmOverloads constructor(
                     )
                     onHudMessage?.invoke("[Input] Mouse ${btn.label} DOWN (btn=${btn.glfwCode})")
                 }
-                TouchActionType.TOGGLE_CURSOR_MODE -> Unit
             }
         }
     }
@@ -452,6 +547,21 @@ class TouchControlOverlay @JvmOverloads constructor(
         btn.isPressed = false
         when (btn.actionType) {
             TouchActionType.KEY -> inputBridge?.sendKeyEvent(btn.glfwCode, false)
+            TouchActionType.TOGGLE_KEY -> {
+                // Latched key stays in its toggled ON/OFF state until tapped again
+            }
+            TouchActionType.TOGGLE_OR_HOLD_KEY -> {
+                val heldDuration = SystemClock.uptimeMillis() - pointerDownTimeMs[excludeSlot]
+                val wasAlreadyToggled = pointerPreToggleState[excludeSlot]
+                if (wasAlreadyToggled || heldDuration >= SNEAK_HOLD_THRESHOLD_MS) {
+                    btn.isToggled = false
+                    inputBridge?.sendKeyEvent(btn.glfwCode, false)
+                    onHudMessage?.invoke("[Input] ${btn.label} UP (GLFW=${btn.glfwCode})")
+                } else {
+                    btn.isToggled = true
+                    onHudMessage?.invoke("[Input] ${btn.label} TOGGLE=ON (GLFW=${btn.glfwCode})")
+                }
+            }
             TouchActionType.MOUSE_BUTTON -> inputBridge?.sendMouseEvent(
                 x = if (isCursorMode) cursorX else 0f,
                 y = if (isCursorMode) cursorY else 0f,
@@ -467,13 +577,18 @@ class TouchControlOverlay @JvmOverloads constructor(
         for (s in 0 until MAX_POINTERS) {
             pointerIds[s] = INVALID_SLOT
             pointerBindings[s] = BIND_NONE
+            pointerPreToggleState[s] = false
         }
         for (i in buttons.indices) {
             val btn = buttons[i]
-            if (btn.isPressed) {
-                btn.isPressed = false
+            val wasActive = btn.isPressed || btn.isToggled
+            btn.isPressed = false
+            btn.isToggled = false
+            if (wasActive) {
                 when (btn.actionType) {
-                    TouchActionType.KEY -> inputBridge?.sendKeyEvent(btn.glfwCode, false)
+                    TouchActionType.KEY,
+                    TouchActionType.TOGGLE_KEY,
+                    TouchActionType.TOGGLE_OR_HOLD_KEY -> inputBridge?.sendKeyEvent(btn.glfwCode, false)
                     TouchActionType.MOUSE_BUTTON -> inputBridge?.sendMouseEvent(
                         0f, 0f, btn.glfwCode, false, !isCursorMode
                     )
@@ -512,6 +627,7 @@ class TouchControlOverlay @JvmOverloads constructor(
     private fun freeSlot(slot: Int) {
         pointerIds[slot] = INVALID_SLOT
         pointerBindings[slot] = BIND_NONE
+        pointerPreToggleState[slot] = false
     }
 
     private fun pointerDistance(event: MotionEvent): Float {
@@ -524,12 +640,16 @@ class TouchControlOverlay @JvmOverloads constructor(
         private const val INVALID_SLOT = -1
         private const val BIND_NONE = -1
         private const val BIND_LOOK_PAD = -2
+        private const val SNEAK_HOLD_THRESHOLD_MS = 260L
 
-        private val COLOR_IDLE_BG = Color.parseColor("#151F27")
+        private val COLOR_BG_OBSIDIAN = Color.parseColor("#111315")
+        private val COLOR_IDLE_BG = Color.parseColor("#1A1D21")
+        private val COLOR_IDLE_STROKE = Color.parseColor("#2A2E35")
         private val COLOR_PRESSED_BG = Color.parseColor("#133D29")
         private val COLOR_EDIT_SELECTED_BG = Color.parseColor("#3B2B10")
-        private val COLOR_EMERALD = Color.parseColor("#22E584")
-        private val COLOR_EMERALD_STROKE = Color.parseColor("#22E584")
+        private val COLOR_EMERALD = Color.parseColor("#1BD96A")
         private val COLOR_AMBER = Color.parseColor("#F59E0B")
+        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F1F3F5")
+        private val COLOR_TEXT_ON_EMERALD = Color.parseColor("#0B1910")
     }
 }

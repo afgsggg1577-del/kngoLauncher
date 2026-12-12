@@ -143,6 +143,27 @@
                 app:layout_constraintBottom_toBottomOf="@id/etDialogOfflineUsername"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="@id/etDialogOfflineUsername" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnChangeOfflineSkin"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:text="@string/btn_change_offline_skin"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:backgroundTint="@color/bg_surface"
+                app:cornerRadius="10dp"
+                app:icon="@drawable/ic_skin_head"
+                app:iconTint="@null"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/etDialogOfflineUsername"
+                app:strokeColor="@color/bg_stroke"
+                app:strokeWidth="1dp" />
         </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Add Microsoft OAuth Account Card -->

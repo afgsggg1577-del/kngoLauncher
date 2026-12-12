@@ -52,8 +52,8 @@ class VersionAdapter(
             binding.tvCategoryBadge.text = entry.category.displayLabel.uppercase()
             binding.tvVersionMeta.text = "Released ${entry.shortReleaseDate}"
 
-            val runtime = JvmRuntime.forVersion(entry.id, entry.type, null)
-            binding.tvRuntimeBadge.text = "JRE ${runtime.majorVersion}"
+            val requiredJava = com.example.engine.JavaRuntimeManager.getRequiredJavaVersion(entry.id, null)
+            binding.tvRuntimeBadge.text = "JRE $requiredJava"
 
             val badgeColor = when (entry.category) {
                 VersionCategory.RELEASE -> R.color.emerald_primary
