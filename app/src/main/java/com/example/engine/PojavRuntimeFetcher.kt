@@ -657,7 +657,7 @@ class PojavRuntimeFetcher(
             "https://api.github.com/repos/PojavLauncherTeam/PojavLauncher/releases/latest"
         const val POJAV_ALL_RELEASES_API =
             "https://api.github.com/repos/PojavLauncherTeam/PojavLauncher/releases"
-        private const val USER_AGENT = "kngoLauncher-Android"
+        private const val USER_AGENT = "kngoLauncher-v3"
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 20_000
         private const val MAX_REDIRECTS = 8

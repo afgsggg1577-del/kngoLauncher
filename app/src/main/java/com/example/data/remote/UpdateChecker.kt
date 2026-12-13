@@ -17,10 +17,22 @@ data class AppUpdateInfo(
     val htmlUrl: String
 )
 
+data class LatestReleaseDetails(
+    val tagName: String,
+    val title: String,
+    val changelog: String,
+    val htmlUrl: String,
+    val publishedDate: String,
+    val isUpdateAvailable: Boolean
+)
+
 @JsonClass(generateAdapter = true)
 internal data class UpdateReleaseDto(
     @Json(name = "tag_name") val tagName: String? = null,
+    val name: String? = null,
+    val body: String? = null,
     @Json(name = "html_url") val htmlUrl: String? = null,
+    @Json(name = "published_at") val publishedAt: String? = null,
     val draft: Boolean = false
 )
 
@@ -35,7 +47,7 @@ object UpdateChecker {
     const val DISCORD_INVITE_URL = "https://discord.gg/9y5AWAKRrt"
     private const val TIMEOUT_MS = 5_000
     private const val MAX_REDIRECTS = 5
-    private const val USER_AGENT = "kngoLauncher-Android"
+    private const val USER_AGENT = "kngoLauncher-v3"
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     private val NUMERIC_PREFIX_REGEX = Regex("^(\\d+(?:\\.\\d+)*)(.*)$")
 
@@ -43,7 +55,17 @@ object UpdateChecker {
     private val releasesListType = Types.newParameterizedType(List::class.java, UpdateReleaseDto::class.java)
     private val releasesAdapter by lazy { moshi.adapter<List<UpdateReleaseDto>>(releasesListType) }
 
-    suspend fun checkForUpdate(currentVersionName: String): AppUpdateInfo? =
+    suspend fun checkForUpdate(currentVersionName: String): AppUpdateInfo? {
+        val latest = fetchLatestReleaseDetails(currentVersionName) ?: return null
+        if (!latest.isUpdateAvailable) return null
+        return AppUpdateInfo(
+            tagName = latest.tagName,
+            normalizedVersion = normalizeVersion(latest.tagName),
+            htmlUrl = latest.htmlUrl
+        )
+    }
+
+    suspend fun fetchLatestReleaseDetails(currentVersionName: String): LatestReleaseDetails? =
         withContext(Dispatchers.IO) {
             var currentUrl = RELEASES_API_URL
             var activeConn: HttpURLConnection? = null
@@ -77,7 +99,7 @@ object UpdateChecker {
                     val jsonText = BufferedReader(InputStreamReader(conn.inputStream)).use { reader ->
                         reader.readText()
                     }
-                    return@withContext parseUpdateFromReleasesJson(jsonText, currentVersionName)
+                    return@withContext parseLatestReleaseFromJson(jsonText, currentVersionName)
                 }
                 null
             } catch (_: Throwable) {
@@ -87,7 +109,7 @@ object UpdateChecker {
             }
         }
 
-    fun parseUpdateFromReleasesJson(jsonText: String, currentVersionName: String): AppUpdateInfo? {
+    fun parseLatestReleaseFromJson(jsonText: String, currentVersionName: String): LatestReleaseDetails? {
         return try {
             val releases = releasesAdapter.fromJson(jsonText) ?: return null
             val releaseObj = releases.firstOrNull { !it.draft } ?: return null
@@ -95,22 +117,34 @@ object UpdateChecker {
             val rawTag = releaseObj.tagName?.trim().orEmpty()
             if (rawTag.isBlank()) return null
 
-            val normalizedRemote = normalizeVersion(rawTag)
-            if (!isNewerVersion(rawTag, currentVersionName)) {
-                return null
-            }
-
+            val title = releaseObj.name?.trim().orEmpty().ifBlank { rawTag }
+            val changelog = releaseObj.body?.trim().orEmpty()
+                .ifBlank { "No changelog notes published for $rawTag." }
             val htmlUrl = releaseObj.htmlUrl?.trim().orEmpty()
                 .ifBlank { RELEASES_FALLBACK_URL }
+            val publishedDate = releaseObj.publishedAt?.trim().orEmpty().take(10)
 
-            AppUpdateInfo(
+            LatestReleaseDetails(
                 tagName = rawTag,
-                normalizedVersion = normalizedRemote,
-                htmlUrl = htmlUrl
+                title = title,
+                changelog = changelog,
+                htmlUrl = htmlUrl,
+                publishedDate = publishedDate,
+                isUpdateAvailable = isNewerVersion(rawTag, currentVersionName)
             )
         } catch (_: Throwable) {
             null
         }
+    }
+
+    fun parseUpdateFromReleasesJson(jsonText: String, currentVersionName: String): AppUpdateInfo? {
+        val latest = parseLatestReleaseFromJson(jsonText, currentVersionName) ?: return null
+        if (!latest.isUpdateAvailable) return null
+        return AppUpdateInfo(
+            tagName = latest.tagName,
+            normalizedVersion = normalizeVersion(latest.tagName),
+            htmlUrl = latest.htmlUrl
+        )
     }
 
     /**

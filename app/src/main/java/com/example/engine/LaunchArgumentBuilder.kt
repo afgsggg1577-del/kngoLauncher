@@ -32,9 +32,10 @@ data class LaunchCommandSpec(
 }
 
 /**
- * Dynamically builds the complete JVM launch flags, classpath, environment variables,
- * and Minecraft game arguments (supporting both legacy `minecraftArguments` and modern
- * `arguments.game`) targeting `<minecraftDir>` (`getExternalFilesDir(null)/.minecraft`).
+ * Dynamically builds the complete JVM launch flags, classpath (including Android-patched `lwjgl.jar`
+ * wrapper classes if present), native environment variables (`JAVA_HOME`, `LD_LIBRARY_PATH`,
+ * `LIBGL_ES`, `LIBGL_MIPMAP`, `LIBGL_NORMALIZE`, `ORG_LWJGL_OPENGL_LIBNAME`), and Minecraft game
+ * arguments targeting `<minecraftDir>` (`getExternalFilesDir(null)/.minecraft`).
  */
 object LaunchArgumentBuilder {
 
@@ -121,6 +122,11 @@ object LaunchArgumentBuilder {
 
     fun buildClasspath(context: Context, detail: VersionDetail): String {
         val entries = LinkedHashSet<String>()
+        val runtimeManager = JavaRuntimeManager(context)
+        runtimeManager.findLwjglWrapperJar()?.let { wrapperJar ->
+            entries.add(wrapperJar.absolutePath)
+        }
+
         val mcDir = VersionInstaller.resolveMinecraftDir(context)
         val libRoot = File(mcDir, "libraries")
 
@@ -223,7 +229,6 @@ object LaunchArgumentBuilder {
         for (rule in rules) {
             val features = rule.features
             if (features != null && features.values.any { it }) {
-                // Skip demo mode, custom resolution, and quick-play conditional flags
                 continue
             }
             val osName = rule.os?.name?.lowercase()
@@ -239,21 +244,26 @@ object LaunchArgumentBuilder {
         settings: LauncherSettings,
         runtimeDirPath: String,
         nativesDirPath: String = "",
+        jreSubArch: String = "aarch64",
         libGlEsOverride: String? = null,
         lowEndGpuCompatMode: Boolean = false
     ): Map<String, String> {
         val ldPaths = buildList {
             if (nativesDirPath.isNotBlank()) add(nativesDirPath)
+            add("$runtimeDirPath/lib/$jreSubArch")
+            add("$runtimeDirPath/lib/$jreSubArch/server")
+            add("$runtimeDirPath/lib/$jreSubArch/jli")
             add("$runtimeDirPath/lib")
             add("$runtimeDirPath/lib/server")
             add("$runtimeDirPath/lib/jli")
-        }.joinToString(":")
+        }.distinct().joinToString(":")
         val useLowMemGl = lowEndGpuCompatMode || settings.isUltraLowEndModeEnabled
         val env = linkedMapOf(
             "JAVA_HOME" to runtimeDirPath,
             "LIBGL_ES" to (libGlEsOverride ?: settings.renderer.glesVersion),
             "LIBGL_MIPMAP" to if (useLowMemGl) "0" else "3",
             "LIBGL_NORMALIZE" to "1",
+            "ORG_LWJGL_OPENGL_LIBNAME" to settings.renderer.libName,
             "POJAV_RENDERER" to settings.renderer.name,
             "MESA_GL_VERSION_OVERRIDE" to if (useLowMemGl) "2.1" else "4.3",
             "LD_LIBRARY_PATH" to ldPaths
@@ -310,6 +320,7 @@ object LaunchArgumentBuilder {
                 settings = settings,
                 runtimeDirPath = runtimeDir.absolutePath,
                 nativesDirPath = nativesDir.absolutePath,
+                jreSubArch = runtimeManager.jreSubArchFolder(),
                 libGlEsOverride = libGlEsOverride,
                 lowEndGpuCompatMode = lowEndGpuCompatMode
             )

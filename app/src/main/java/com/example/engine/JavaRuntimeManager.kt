@@ -126,16 +126,8 @@ class JavaRuntimeManager(private val context: Context) {
         return !has64Bit
     }
 
-    private fun jreSubArchFolder(): String {
-        val primary = detectPrimaryAbi().lowercase()
-        return when {
-            primary.contains("arm64") || primary.contains("aarch64") -> "aarch64"
-            primary.contains("armeabi") || primary == "arm" || primary.contains("arm32") -> "arm"
-            primary.contains("x86_64") || primary.contains("amd64") -> "amd64"
-            primary.contains("x86") || primary.contains("i386") || primary.contains("i686") -> "i386"
-            else -> "aarch64"
-        }
-    }
+    fun jreSubArchFolder(abi: String = detectPrimaryAbi()): String =
+        PojavComponentFetcher.mapAbiToJreLibSubArch(abi)
 
     fun isRuntimeExtracted(runtime: JvmRuntime): Boolean {
         val dir = runtimeDir(runtime)
@@ -202,8 +194,18 @@ class JavaRuntimeManager(private val context: Context) {
         val nativeDir = File(context.applicationInfo.nativeLibraryDir)
         val bundled = File(nativeDir, libName)
         if (bundled.exists() && bundled.isFile) return bundled
+        if (libName == "libawt_xawt.so") {
+            val runtimeFallback = runtimesRootDir().walkTopDown()
+                .maxDepth(5)
+                .firstOrNull { it.isFile && it.name == "libawt_xawt.so" }
+            if (runtimeFallback != null) return runtimeFallback
+        }
         return null
     }
+
+    fun findLwjglWrapperJar(arch: String = detectDeviceArch()): File? =
+        File(nativesDir(arch), PojavComponentFetcher.LWJGL_WRAPPER_JAR_NAME)
+            .takeIf { it.exists() && it.isFile && it.length() > 0L }
 
     fun findGl4esLibrary(rendererLibName: String = "libgl4es_114.so"): File? {
         val arch = detectDeviceArch()
@@ -274,7 +276,7 @@ class JavaRuntimeManager(private val context: Context) {
             }
         }
         if (!jniLoaded) {
-            missing.add("JNI bridge liblitecraft_jni.so not loaded for $primaryAbi (nativeDir: ${context.applicationInfo.nativeLibraryDir})")
+            missing.add("JNI bridge libjre_launcher.so not loaded for $primaryAbi (nativeDir: ${context.applicationInfo.nativeLibraryDir})")
         }
 
         return RuntimePreFlightResult(
@@ -302,133 +304,25 @@ class JavaRuntimeManager(private val context: Context) {
      */
     suspend fun ensureRuntimeAndNativesInstalled(
         runtime: JvmRuntime,
-        httpClient: OkHttpClient,
+        @Suppress("UNUSED_PARAMETER") httpClient: OkHttpClient,
         assetDownloader: AssetDownloader,
         onProgress: ((DownloadProgress) -> Unit)? = null
     ): Result<RuntimePreFlightResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val fetcher = PojavRuntimeFetcher(httpClient)
-            val cacheDir = downloadsCacheDir()
-            val primaryAbi = detectPrimaryAbi()
-            val archFolder = detectDeviceArch()
+            val fetcher = PojavComponentFetcher(context)
+            val fetchRes = fetcher.ensureComponentsInstalled(
+                runtime = runtime,
+                primaryAbi = detectPrimaryAbi()
+            ) { progressState ->
+                assetDownloader.publishStatus(progressState, onProgress)
+            }.getOrThrow()
 
-            val needsJre = !isRuntimeExtracted(runtime) || findJvmLibrary(runtime) == null || findJavaBinary(runtime) == null
-            val missingNatives = findMissingPojavNatives()
-
-            if (needsJre || missingNatives.isNotEmpty()) {
-                val initStatus = DownloadProgress(
-                    isDownloading = true,
-                    currentFileName = runtime.directoryName,
-                    completedFiles = 0,
-                    totalFiles = (if (needsJre) 1 else 0) + (if (missingNatives.isNotEmpty()) 1 else 0),
-                    statusMessage = "Resolving Android Runtime & GL4ES ($archFolder)..."
-                )
-                onProgress?.invoke(initStatus)
-            }
-
-            var resolvedCompatibilityNotice: String? = null
-            if (needsJre) {
-                val jreDesc = fetcher.resolveJreArchive(runtime, primaryAbi)
-                val targetRuntime = jreDesc.fallbackRuntime ?: runtime
-                if (jreDesc.isUnsupportedOn32Bit && !jreDesc.compatibilityNotice.isNullOrBlank()) {
-                    resolvedCompatibilityNotice = jreDesc.compatibilityNotice
-                }
-                val archiveFile = File(cacheDir, jreDesc.fileName)
-                val phaseLabel = if (jreDesc.isUnsupportedOn32Bit) {
-                    "32-bit fallback: Fetching Java 8 ($archFolder)..."
-                } else {
-                    "Fetching ${targetRuntime.displayName} ($archFolder)..."
-                }
-                var lastEmit = 0L
-                val startTime = System.currentTimeMillis()
-                fetcher.downloadFileWithManualRedirects(
-                    initialUrl = jreDesc.downloadUrl,
-                    destination = archiveFile,
-                    detectedAbi = archFolder
-                ) { downloaded, total ->
-                    val now = System.currentTimeMillis()
-                    if (now - lastEmit >= 100L || (total > 0L && downloaded >= total)) {
-                        lastEmit = now
-                        val elapsed = ((now - startTime) / 1000.0).coerceAtLeast(0.25)
-                        val speed = (downloaded / elapsed).toLong()
-                        assetDownloader.publishStatus(
-                            DownloadProgress(
-                                isDownloading = true,
-                                currentFileName = jreDesc.fileName,
-                                completedFiles = 0,
-                                totalFiles = 2,
-                                downloadedBytes = downloaded,
-                                totalBytes = total.coerceAtLeast(jreDesc.expectedSize).coerceAtLeast(downloaded),
-                                speedBytesPerSec = speed,
-                                statusMessage = phaseLabel
-                            ),
-                            onProgress
-                        )
-                    }
-                }
-
-                onProgress?.invoke(
-                    DownloadProgress(
-                        isDownloading = true,
-                        currentFileName = jreDesc.fileName,
-                        completedFiles = 1,
-                        totalFiles = 2,
-                        statusMessage = "Extracting ${targetRuntime.displayName}..."
-                    )
-                )
-                installRuntimeArchive(archiveFile, targetRuntime).getOrThrow()
-                archiveFile.delete()
-            }
-
-            if (missingNatives.isNotEmpty()) {
-                val nativesDesc = fetcher.resolvePojavNativesBundle(primaryAbi)
-                val bundleFile = File(cacheDir, nativesDesc.assetName)
-                var lastEmit = 0L
-                val startTime = System.currentTimeMillis()
-                fetcher.downloadFileWithManualRedirects(
-                    initialUrl = nativesDesc.downloadUrl,
-                    destination = bundleFile,
-                    detectedAbi = archFolder
-                ) { downloaded, total ->
-                    val now = System.currentTimeMillis()
-                    if (now - lastEmit >= 100L || (total > 0L && downloaded >= total)) {
-                        lastEmit = now
-                        val elapsed = ((now - startTime) / 1000.0).coerceAtLeast(0.25)
-                        val speed = (downloaded / elapsed).toLong()
-                        assetDownloader.publishStatus(
-                            DownloadProgress(
-                                isDownloading = true,
-                                currentFileName = nativesDesc.assetName,
-                                completedFiles = 1,
-                                totalFiles = 2,
-                                downloadedBytes = downloaded,
-                                totalBytes = total.coerceAtLeast(nativesDesc.expectedSize).coerceAtLeast(downloaded),
-                                speedBytesPerSec = speed,
-                                statusMessage = "Fetching GL4ES & LWJGL natives ($archFolder)..."
-                            ),
-                            onProgress
-                        )
-                    }
-                }
-
-                onProgress?.invoke(
-                    DownloadProgress(
-                        isDownloading = true,
-                        currentFileName = "libgl4es_114.so",
-                        completedFiles = 2,
-                        totalFiles = 2,
-                        statusMessage = "Extracting GL4ES & LWJGL natives ($archFolder)..."
-                    )
-                )
-                extractPojavNativesFromBundle(bundleFile, archFolder)
-                bundleFile.delete()
-            }
-
-            val finalPreflight = verifyPreLaunchEnvironment(runtime = runtime)
-            if (!resolvedCompatibilityNotice.isNullOrBlank()) {
+            val finalPreflight = verifyPreLaunchEnvironment(runtime = fetchRes.runtime)
+            if (!fetchRes.compatibilityNotice.isNullOrBlank()) {
                 finalPreflight.copy(
-                    compatibilityNotice = resolvedCompatibilityNotice,
-                    missingItems = listOf(resolvedCompatibilityNotice) + finalPreflight.missingItems.filterNot { it == resolvedCompatibilityNotice }
+                    compatibilityNotice = fetchRes.compatibilityNotice,
+                    missingItems = listOf(fetchRes.compatibilityNotice) +
+                        finalPreflight.missingItems.filterNot { it == fetchRes.compatibilityNotice }
                 )
             } else {
                 finalPreflight
@@ -489,11 +383,19 @@ class JavaRuntimeManager(private val context: Context) {
             while (true) {
                 val entry = zis.nextEntry ?: break
                 val entryName = entry.name.replace('\\', '/')
-                if (!entry.isDirectory && entryName.endsWith(".so")) {
+                if (!entry.isDirectory) {
                     val fileName = entryName.substringAfterLast('/')
-                    val matchesAbi = entryName.startsWith(abiPrefix) || !entryName.contains("lib/")
-                    if (matchesAbi && fileName in REQUIRED_POJAV_NATIVES) {
-                        val outFile = File(destDir, fileName)
+                    val matchesSo = entryName.endsWith(".so") &&
+                        (entryName.startsWith(abiPrefix) || !entryName.contains("lib/")) &&
+                        fileName in REQUIRED_POJAV_NATIVES
+                    val matchesLwjglJar = entryName.endsWith(".jar") && (
+                        fileName.equals(PojavComponentFetcher.LWJGL_WRAPPER_JAR_NAME, ignoreCase = true) ||
+                            fileName.equals("lwjgl-glfw-classes.jar", ignoreCase = true) ||
+                            fileName.contains("lwjgl3-android", ignoreCase = true)
+                        )
+                    if (matchesSo || matchesLwjglJar) {
+                        val destName = if (matchesLwjglJar) PojavComponentFetcher.LWJGL_WRAPPER_JAR_NAME else fileName
+                        val outFile = File(destDir, destName)
                         if (!outFile.canonicalPath.startsWith(canonicalPrefix)) {
                             throw SecurityException("Blocked native lib traversal: $entryName")
                         }
@@ -505,7 +407,9 @@ class JavaRuntimeManager(private val context: Context) {
                                 out.write(buffer, 0, n)
                             }
                         }
-                        markFileExecutable(outFile)
+                        if (matchesSo) {
+                            markFileExecutable(outFile)
+                        }
                         extracted.add(outFile)
                     }
                 }
@@ -741,14 +645,17 @@ class JavaRuntimeManager(private val context: Context) {
             "libgl4es_114.so",
             "liblwjgl.so",
             "liblwjgl_opengl.so",
+            "liblwjgl_stb.so",
             "libopenal.so",
+            "libawt_xawt.so",
             "libpojavexec.so"
         )
 
         val HOTSPOT_JNI_LIBS = setOf(
             "libpojavexec.so",
             "liblwjgl.so",
-            "liblwjgl_opengl.so"
+            "liblwjgl_opengl.so",
+            "libawt_xawt.so"
         )
 
         private val SNAPSHOT_REGEX = Regex("^(\\d{2})w\\d{2}[a-z].*$")

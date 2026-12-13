@@ -1,21 +1,60 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# kngoLauncher v3.0 R8 / ProGuard Keep Rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers and annotations for structured Crash Reporting (ErrorDialogManager)
+-keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# JNI Native Bridge & native methods (libjre_launcher.so)
+-keep class com.example.engine.JvmBridge {
+    *;
+}
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Structured Error Reporting & Crash Serialization
+-keep class com.example.ErrorCode { *; }
+-keep class com.example.ErrorDialogManager { *; }
+-keep class com.example.CrashReportRecord { *; }
+-keep class com.example.CrashReportRecordJsonAdapter { *; }
+
+# Moshi Codegen Adapters & JSON DTOs
+-keep class com.example.data.model.** { *; }
+-keep class com.example.data.remote.** { *; }
+-keep class com.example.engine.GitHubReleaseDto* { *; }
+-keep class com.example.engine.GitHubAssetDto* { *; }
+-keep class com.example.ui.game.SavedTouchButtonsJson* { *; }
+-keep class com.example.ui.game.SavedTouchButtonItem* { *; }
+
+-keep @com.squareup.moshi.JsonClass class * { *; }
+-keepclassmembers class * {
+    @com.squareup.moshi.FromJson <methods>;
+    @com.squareup.moshi.ToJson <methods>;
+}
+-keepclassmembers class *JsonAdapter {
+    public <init>(...);
+}
+
+# Enums used in Intent extras, SharedPreferences, and Moshi JSON
+-keepnames enum com.example.**
+-keepclassmembers enum com.example.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# Serializable payloads passed between Launcher (:main) and GameActivity (:game)
+-keepclassmembers class * implements java.io.Serializable {
+    static final long serialVersionUID;
+    private static final java.io.ObjectStreamField[] serialPersistentFields;
+    private void writeObject(java.io.ObjectOutputStream);
+    private void readObject(java.io.ObjectInputStream);
+    java.lang.Object writeReplace();
+    java.lang.Object readResolve();
+}
+
+# Suppress benign warnings from optional/desktop transitive refs in OkHttp, Moshi, and Apache Compress
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement
+-dontwarn com.google.errorprone.annotations.**

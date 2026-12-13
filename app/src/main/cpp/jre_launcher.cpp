@@ -1,4 +1,7 @@
 #include <jni.h>
+#ifndef JNI_VERSION_1_8
+#define JNI_VERSION_1_8 0x00010008
+#endif
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <android/log.h>
@@ -90,6 +93,53 @@ static void* safeDlopen(const char* path, int flags, const char* label, const ch
 
 static bool fileReadable(const std::string& path) {
     return !path.empty() && access(path.c_str(), R_OK) == 0;
+}
+
+static void configureNativeEnvironment(
+    const std::string& runtimeDir,
+    const std::string& jreSubArch,
+    const std::string& nativesDir,
+    const std::string& gl4esLibName,
+    const char* logPath
+) {
+    const std::string subArch = jreSubArch.empty() ? "aarch64" : jreSubArch;
+    if (!runtimeDir.empty()) {
+        setenv("JAVA_HOME", runtimeDir.c_str(), 1);
+    }
+
+    std::string ldLibraryPath;
+    if (!nativesDir.empty()) {
+        ldLibraryPath += nativesDir;
+    }
+    if (!runtimeDir.empty()) {
+        auto appendDir = [&ldLibraryPath](const std::string& dir) {
+            if (!ldLibraryPath.empty()) ldLibraryPath += ":";
+            ldLibraryPath += dir;
+        };
+        appendDir(runtimeDir + "/lib/" + subArch);
+        appendDir(runtimeDir + "/lib/" + subArch + "/server");
+        appendDir(runtimeDir + "/lib/" + subArch + "/jli");
+        appendDir(runtimeDir + "/lib");
+        appendDir(runtimeDir + "/lib/server");
+        appendDir(runtimeDir + "/lib/jli");
+    }
+    if (!ldLibraryPath.empty()) {
+        setenv("LD_LIBRARY_PATH", ldLibraryPath.c_str(), 1);
+    }
+
+    // Configure GL4ES / OpenGL ES translation environment defaults before dlopen & JNI_CreateJavaVM
+    setenv("LIBGL_ES", "2", 1);
+    const char* existingMipmap = getenv("LIBGL_MIPMAP");
+    setenv("LIBGL_MIPMAP", (existingMipmap != nullptr && existingMipmap[0] != '\0') ? existingMipmap : "3", 1);
+    setenv("LIBGL_NORMALIZE", "1", 1);
+    const std::string rendererLib = gl4esLibName.empty() ? "libgl4es_114.so" : gl4esLibName;
+    setenv("ORG_LWJGL_OPENGL_LIBNAME", rendererLib.c_str(), 1);
+
+    std::string envSummary = std::string("JAVA_HOME=") + (getenv("JAVA_HOME") ? getenv("JAVA_HOME") : "") +
+        " | LIBGL_ES=" + (getenv("LIBGL_ES") ? getenv("LIBGL_ES") : "") +
+        " | LIBGL_MIPMAP=" + (getenv("LIBGL_MIPMAP") ? getenv("LIBGL_MIPMAP") : "") +
+        " | ORG_LWJGL_OPENGL_LIBNAME=" + rendererLib;
+    appendCrashLog(logPath, "JRE/ENV", envSummary.c_str());
 }
 
 static void destroyEglResourcesLocked(bool terminateDisplay) {
@@ -188,13 +238,11 @@ static bool initEglContextOnWindowLocked(ANativeWindow* window, jint width, jint
         return false;
     }
 
-    // Clear framebuffer with Obsidian #111315 and present initial frame before handing off
     glViewport(0, 0, width > 0 ? width : 1, height > 0 ? height : 1);
     glClearColor(0.067f, 0.075f, 0.082f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     eglSwapBuffers(display, eglSurface);
 
-    // Detach context from calling Java UI/render thread so the JVM render thread can claim it
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
 
     g_eglDisplay = display;
@@ -454,10 +502,11 @@ Java_com_example_engine_JvmBridge_nativeVerifyDlopen(
 }
 
 /**
- * Loads JRE (libjli.so + libjvm.so) and Pojav graphics/audio/LWJGL libraries
- * (libgl4es_114.so, libopenal.so, liblwjgl.so, liblwjgl_opengl.so), releases
- * any temporary EGL surface on the ANativeWindow so LWJGL can own it cleanly,
- * invokes JNI_CreateJavaVM, and executes Minecraft's main(String[] args).
+ * Configures JAVA_HOME, LD_LIBRARY_PATH, LIBGL_ES=2, LIBGL_MIPMAP=3, LIBGL_NORMALIZE=1,
+ * and ORG_LWJGL_OPENGL_LIBNAME via setenv(); loads libgl4es_114.so, libopenal.so,
+ * liblwjgl.so, liblwjgl_opengl.so, liblwjgl_stb.so, libawt_xawt.so, libjli.so, and
+ * libjvm.so in strict dependency order; releases the temporary precheck EGLSurface so
+ * LWJGL owns the ANativeWindow; invokes JNI_CreateJavaVM; and runs Minecraft's main().
  */
 JNIEXPORT jint JNICALL
 Java_com_example_engine_JvmBridge_nativeStartJvm(
@@ -465,7 +514,10 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
     jobject /* thiz */,
     jstring jvmLibPath,
     jstring jliLibPath,
+    jstring runtimeDirPath,
+    jstring jreSubArch,
     jstring gl4esLibPath,
+    jstring gl4esLibName,
     jstring nativesDirPath,
     jstring logFilePath,
     jobjectArray jvmArgs,
@@ -478,7 +530,10 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
     }
 
     const std::string logPath = jstringToStdString(env, logFilePath);
+    const std::string runtimeDir = jstringToStdString(env, runtimeDirPath);
+    const std::string subArch = jstringToStdString(env, jreSubArch);
     const std::string gl4esPath = jstringToStdString(env, gl4esLibPath);
+    const std::string rendererName = jstringToStdString(env, gl4esLibName);
     const std::string jvmPath = jstringToStdString(env, jvmLibPath);
     const std::string jliPath = jstringToStdString(env, jliLibPath);
     const std::string nativesDir = jstringToStdString(env, nativesDirPath);
@@ -495,22 +550,28 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
     }
     std::replace(classSlash.begin(), classSlash.end(), '.', '/');
 
-    // Release temporary EGL check surface/context so LWJGL/GL4ES can call eglCreateWindowSurface without EGL_BAD_ALLOC
+    // Configure process environment variables before loading JRE & GL4ES/LWJGL libraries
+    configureNativeEnvironment(runtimeDir, subArch, nativesDir, rendererName, logPath.c_str());
+
+    // Release temporary EGL check surface/context so LWJGL/GL4ES can own the ANativeWindow cleanly
     {
         std::lock_guard<std::mutex> lock(g_windowMutex);
         destroyEglResourcesLocked(true);
     }
 
-    // 1. Load GL4ES / ANGLE renderer
-    void* gl4esHandle = safeDlopen(gl4esPath.c_str(), RTLD_NOW | RTLD_GLOBAL, "libgl4es.so", logPath.c_str());
+    // 1. Load libgl4es_114.so
+    void* gl4esHandle = safeDlopen(gl4esPath.c_str(), RTLD_NOW | RTLD_GLOBAL, "libgl4es_114.so", logPath.c_str());
     if (gl4esHandle == nullptr) {
         return -10;
     }
 
-    // 2. Load OpenAL & LWJGL natives from nativesDir (using RTLD_LAZY | RTLD_GLOBAL for HotSpot JNI symbols)
+    // 2. Load libopenal.so -> liblwjgl.so -> liblwjgl_opengl.so -> liblwjgl_stb.so -> libawt_xawt.so in dependency order
     void* openalHandle = nullptr;
     void* lwjglHandle = nullptr;
     void* lwjglOpenglHandle = nullptr;
+    void* lwjglStbHandle = nullptr;
+    void* awtXawtHandle = nullptr;
+
     if (!nativesDir.empty()) {
         const std::string openalPath = nativesDir + "/libopenal.so";
         if (fileReadable(openalPath)) {
@@ -539,6 +600,14 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
                 return -19;
             }
         }
+        const std::string lwjglStbPath = nativesDir + "/liblwjgl_stb.so";
+        if (fileReadable(lwjglStbPath)) {
+            lwjglStbHandle = safeDlopen(lwjglStbPath.c_str(), RTLD_LAZY | RTLD_GLOBAL, "liblwjgl_stb.so", logPath.c_str());
+        }
+        const std::string awtPath = nativesDir + "/libawt_xawt.so";
+        if (fileReadable(awtPath)) {
+            awtXawtHandle = safeDlopen(awtPath.c_str(), RTLD_LAZY | RTLD_GLOBAL, "libawt_xawt.so", logPath.c_str());
+        }
     }
 
     // 3. Load libjli.so if present
@@ -551,6 +620,8 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
     void* jvmHandle = safeDlopen(jvmPath.c_str(), RTLD_NOW | RTLD_GLOBAL, "libjvm.so", logPath.c_str());
     if (jvmHandle == nullptr) {
         safeDlclose(jliHandle);
+        safeDlclose(awtXawtHandle);
+        safeDlclose(lwjglStbHandle);
         safeDlclose(lwjglOpenglHandle);
         safeDlclose(lwjglHandle);
         safeDlclose(openalHandle);
@@ -570,6 +641,8 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
         appendCrashLog(logPath.c_str(), "JRE/ERROR", msg.c_str());
         safeDlclose(jvmHandle);
         safeDlclose(jliHandle);
+        safeDlclose(awtXawtHandle);
+        safeDlclose(lwjglStbHandle);
         safeDlclose(lwjglOpenglHandle);
         safeDlclose(lwjglHandle);
         safeDlclose(openalHandle);
@@ -615,6 +688,8 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
         appendCrashLog(logPath.c_str(), "JRE/ERROR", msg.c_str());
         safeDlclose(jvmHandle);
         safeDlclose(jliHandle);
+        safeDlclose(awtXawtHandle);
+        safeDlclose(lwjglStbHandle);
         safeDlclose(lwjglOpenglHandle);
         safeDlclose(lwjglHandle);
         safeDlclose(openalHandle);
@@ -719,6 +794,8 @@ Java_com_example_engine_JvmBridge_nativeStartJvm(
     javaVm->DestroyJavaVM();
     safeDlclose(jvmHandle);
     safeDlclose(jliHandle);
+    safeDlclose(awtXawtHandle);
+    safeDlclose(lwjglStbHandle);
     safeDlclose(lwjglOpenglHandle);
     safeDlclose(lwjglHandle);
     safeDlclose(openalHandle);

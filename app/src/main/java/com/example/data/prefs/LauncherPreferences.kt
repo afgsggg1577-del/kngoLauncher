@@ -98,6 +98,44 @@ class LauncherPreferences(context: Context) {
         editor.apply()
     }
 
+    fun hasAttemptedV3ComponentBootstrap(): Boolean =
+        prefs.getBoolean(KEY_V3_COMPONENT_BOOTSTRAP, false)
+
+    fun markV3ComponentBootstrapAttempted() {
+        prefs.edit().putBoolean(KEY_V3_COMPONENT_BOOTSTRAP, true).apply()
+    }
+
+    fun getMenuOrientation(): String {
+        val stored = prefs.getString(KEY_MENU_ORIENTATION, null)
+        if (stored == ORIENTATION_LANDSCAPE || stored == ORIENTATION_PORTRAIT) {
+            return stored
+        }
+        return if (prefs.getBoolean(KEY_MAIN_ORIENTATION_LANDSCAPE, false)) {
+            ORIENTATION_LANDSCAPE
+        } else {
+            ORIENTATION_PORTRAIT
+        }
+    }
+
+    fun setMenuOrientation(orientation: String) {
+        val normalized = if (orientation == ORIENTATION_LANDSCAPE) {
+            ORIENTATION_LANDSCAPE
+        } else {
+            ORIENTATION_PORTRAIT
+        }
+        prefs.edit()
+            .putString(KEY_MENU_ORIENTATION, normalized)
+            .putBoolean(KEY_MAIN_ORIENTATION_LANDSCAPE, normalized == ORIENTATION_LANDSCAPE)
+            .apply()
+    }
+
+    fun isLandscapeMainScreen(): Boolean =
+        getMenuOrientation() == ORIENTATION_LANDSCAPE
+
+    fun setLandscapeMainScreen(landscape: Boolean) {
+        setMenuOrientation(if (landscape) ORIENTATION_LANDSCAPE else ORIENTATION_PORTRAIT)
+    }
+
     companion object {
         private const val PREFS_NAME = "kngolauncher_prefs"
         private const val KEY_SELECTED_VERSION = "selected_version"
@@ -112,6 +150,11 @@ class LauncherPreferences(context: Context) {
         private const val KEY_JAVA_OVERRIDE = "java_runtime_override"
         const val KEY_ULTRA_LOW_END_MODE = "isUltraLowEndModeEnabled"
         private const val KEY_PRE_ULTRA_LOW_RAM_MB = "pre_ultra_low_ram_mb"
+        private const val KEY_V3_COMPONENT_BOOTSTRAP = "v3_component_bootstrap_attempted"
+        private const val KEY_MAIN_ORIENTATION_LANDSCAPE = "main_orientation_landscape"
+        const val KEY_MENU_ORIENTATION = "menu_orientation"
+        const val ORIENTATION_PORTRAIT = "portrait"
+        const val ORIENTATION_LANDSCAPE = "landscape"
         const val DEFAULT_RESTORE_RAM_MB = 1024
     }
 }

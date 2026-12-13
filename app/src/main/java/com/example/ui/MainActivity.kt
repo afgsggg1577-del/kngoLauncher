@@ -2,58 +2,70 @@ package com.example.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.res.ColorStateList
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Process
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.View
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
+import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.BuildConfig
 import com.example.ErrorCode
 import com.example.ErrorDialogManager
 import com.example.R
 import com.example.data.model.AccountModel
 import com.example.data.model.JvmRuntime
-import com.example.data.model.VersionCategory
 import com.example.data.model.VersionDetail
+import com.example.data.prefs.LauncherPreferences
 import com.example.data.remote.UpdateChecker
 import com.example.databinding.ActivityMainBinding
 import com.example.engine.JavaRuntimeManager
 import com.example.engine.JvmBridge
 import com.example.engine.ManualJavaInstaller
 import com.example.engine.OfflineSkinManager
+import com.example.engine.PotatoModeManager
 import com.example.engine.RuntimePreFlightResult
+import com.example.engine.VersionInstaller
 import com.example.ui.game.GameActivity
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private val viewModel: LauncherViewModel by viewModels()
-    private lateinit var versionAdapter: VersionAdapter
     private var lastShownManifestError: String? = null
     private var lastShownAuthError: String? = null
+    private var latestReleaseDownloadUrl: String = UpdateChecker.RELEASES_FALLBACK_URL
+
+    private val drawerBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (binding.drawerLayout.isDrawerOpen(GravityCompat.END)) {
+                binding.drawerLayout.closeDrawer(GravityCompat.END)
+            }
+        }
+    }
 
     private val manualJrePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             ManualJavaInstaller.installFromUri(this, uri) {
-                updateHeroCard()
+                updateGameInstanceCard()
             }
         }
     }
@@ -72,17 +84,35 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applySavedOrientation(viewModel.prefs.getMenuOrientation())
         enableEdgeToEdge()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        updateOrientationToggleUi()
         applyEdgeToEdgeInsets()
-        setupVersionList()
-        setupCategoryFilters()
-        setupQuickModals()
-        setupCommunityLinks()
+        setupHeaderAndDrawer()
+        setupSupportAndOrientationControls()
+        setupGameInstanceCard()
+        setupLaunchAndCommunityFooter()
         observeState()
-        checkForAppUpdates()
+
+        viewModel.ensureComponentsOnFirstLaunch { code, msg, err ->
+            if (!isFinishing && !isDestroyed) {
+                ErrorDialogManager.showError(
+                    context = this,
+                    errorCode = code,
+                    title = code.defaultTitle,
+                    throwableOrMessage = err ?: msg,
+                    neutralButtonLabel = "Manual Java Install",
+                    onNeutralClick = {
+                        ManualJavaInstaller.showInstallDialog(this) {
+                            manualJrePickerLauncher.launch(arrayOf("*/*"))
+                        }
+                    }
+                )
+            }
+        }
         ErrorDialogManager.showPendingCrashIfAny(this)
     }
 
@@ -92,52 +122,158 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyEdgeToEdgeInsets() {
-        val initialTopPad = binding.topHeader.paddingTop
+        val initialRootLeft = binding.rootContainer.paddingLeft
+        val initialRootRight = binding.rootContainer.paddingRight
+        val initialHeaderTop = binding.topHeader.paddingTop
         val initialBottomPad = binding.bottomActionBar.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { _, insets ->
-            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+        val initialScrollBottomPad = binding.mainScrollContainer.paddingBottom
+        val initialDrawerTop = binding.updatesDrawer.paddingTop
+        val initialDrawerBottom = binding.updatesDrawer.paddingBottom
+        val initialDrawerRight = binding.updatesDrawer.paddingRight
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.drawerLayout) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            binding.rootContainer.setPadding(
+                initialRootLeft + bars.left,
+                binding.rootContainer.paddingTop,
+                initialRootRight + bars.right,
+                binding.rootContainer.paddingBottom
+            )
             binding.topHeader.setPadding(
                 binding.topHeader.paddingLeft,
-                initialTopPad + sysBars.top,
+                initialHeaderTop + bars.top,
                 binding.topHeader.paddingRight,
                 binding.topHeader.paddingBottom
+            )
+            val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            binding.mainScrollContainer.setPadding(
+                binding.mainScrollContainer.paddingLeft,
+                binding.mainScrollContainer.paddingTop,
+                binding.mainScrollContainer.paddingRight,
+                if (isLandscape) initialScrollBottomPad + bars.bottom else initialScrollBottomPad
             )
             binding.bottomActionBar.setPadding(
                 binding.bottomActionBar.paddingLeft,
                 binding.bottomActionBar.paddingTop,
                 binding.bottomActionBar.paddingRight,
-                initialBottomPad + sysBars.bottom
+                initialBottomPad + bars.bottom
+            )
+            binding.updatesDrawer.setPadding(
+                binding.updatesDrawer.paddingLeft,
+                initialDrawerTop + bars.top,
+                initialDrawerRight + bars.right,
+                initialDrawerBottom + bars.bottom
             )
             insets
         }
     }
 
-    private fun setupVersionList() {
-        versionAdapter = VersionAdapter(
-            isInstalledCheck = { versionId -> viewModel.repository.isVersionInstalled(versionId) },
-            onClick = { entry -> viewModel.selectVersion(entry) }
-        )
-        binding.recyclerVersions.apply {
-            layoutManager = LinearLayoutManager(this@MainActivity)
-            adapter = versionAdapter
-            setHasFixedSize(true)
+    private fun setupHeaderAndDrawer() {
+        binding.tvAppVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+        binding.tvDrawerInstalledLabel.text = "Installed: v${BuildConfig.VERSION_NAME}"
+
+        binding.btnOpenSettings.setOnClickListener {
+            openSettingsSheet()
         }
 
-        binding.etSearchVersions.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                viewModel.setSearchQuery(s?.toString().orEmpty())
+        onBackPressedDispatcher.addCallback(this, drawerBackCallback)
+        binding.drawerLayout.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerOpened(drawerView: View) {
+                if (drawerView.id == R.id.updatesDrawer) {
+                    drawerBackCallback.isEnabled = true
+                }
             }
-            override fun afterTextChanged(s: Editable?) = Unit
+
+            override fun onDrawerClosed(drawerView: View) {
+                if (drawerView.id == R.id.updatesDrawer) {
+                    drawerBackCallback.isEnabled = false
+                }
+            }
         })
 
-        binding.btnRefreshManifest.setOnClickListener {
-            viewModel.loadManifest(forceRefresh = true)
-        }
-        binding.btnRetryManifest.setOnClickListener {
-            viewModel.loadManifest(forceRefresh = true)
+        binding.btnOpenUpdatesDrawer.setOnClickListener {
+            if (binding.drawerLayout.isDrawerOpen(GravityCompat.END)) {
+                binding.drawerLayout.closeDrawer(GravityCompat.END)
+            } else {
+                binding.drawerLayout.openDrawer(GravityCompat.END)
+            }
         }
 
+        binding.btnCloseUpdatesDrawer.setOnClickListener {
+            binding.drawerLayout.closeDrawer(GravityCompat.END)
+        }
+
+        binding.btnRefreshUpdates.setOnClickListener {
+            viewModel.refreshLatestReleaseInfo(BuildConfig.VERSION_NAME)
+        }
+
+        binding.btnDrawerDownloadLatest.setOnClickListener {
+            openExternalUrlSafely(latestReleaseDownloadUrl)
+        }
+    }
+
+    private fun setupSupportAndOrientationControls() {
+        binding.cardSupportNotice.setOnClickListener {
+            openExternalUrlSafely(UpdateChecker.DISCORD_INVITE_URL)
+        }
+
+        binding.btnToggleOrientation.setOnClickListener {
+            val nextOrientation =
+                if (viewModel.prefs.getMenuOrientation() == LauncherPreferences.ORIENTATION_LANDSCAPE) {
+                    LauncherPreferences.ORIENTATION_PORTRAIT
+                } else {
+                    LauncherPreferences.ORIENTATION_LANDSCAPE
+                }
+            viewModel.prefs.setMenuOrientation(nextOrientation)
+            updateOrientationToggleUi()
+            applySavedOrientation(nextOrientation)
+        }
+    }
+
+    private fun applySavedOrientation(orientation: String) {
+        val targetOrientation = if (orientation == LauncherPreferences.ORIENTATION_LANDSCAPE) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        if (requestedOrientation != targetOrientation) {
+            requestedOrientation = targetOrientation
+        }
+    }
+
+    private fun updateOrientationToggleUi() {
+        val isLandscape =
+            viewModel.prefs.getMenuOrientation() == LauncherPreferences.ORIENTATION_LANDSCAPE
+        binding.tvOrientationLabel.setText(
+            if (isLandscape) R.string.orientation_portrait_label
+            else R.string.orientation_landscape_label
+        )
+        binding.ivOrientationIcon.contentDescription = getString(
+            if (isLandscape) R.string.orientation_portrait_label
+            else R.string.orientation_landscape_label
+        )
+    }
+
+    private fun setupGameInstanceCard() {
+        binding.rowVersionSelector.setOnClickListener {
+            VersionPickerBottomSheet.show(this, this, viewModel)
+        }
+        binding.btnChangeAccount.setOnClickListener {
+            AccountsBottomSheet.show(this, this, viewModel) {
+                openOfflineSkinDialog()
+            }
+        }
+        binding.chipRamStatus.setOnClickListener {
+            openSettingsSheet()
+        }
+        binding.chipPotatoStatus.setOnClickListener {
+            openSettingsSheet()
+        }
+    }
+
+    private fun setupLaunchAndCommunityFooter() {
         binding.btnLaunchGame.setOnClickListener {
             viewModel.downloadAndLaunch(
                 onAuthError = { code, msg, err ->
@@ -173,27 +309,12 @@ class MainActivity : AppCompatActivity() {
             binding.layoutDownloadProgress.visibility = View.GONE
             binding.btnLaunchGame.isEnabled = true
         }
-    }
 
-    private fun setupCategoryFilters() {
-        binding.btnFilterAll.setOnClickListener { viewModel.setCategory(VersionCategory.ALL) }
-        binding.btnFilterRelease.setOnClickListener { viewModel.setCategory(VersionCategory.RELEASE) }
-        binding.btnFilterSnapshot.setOnClickListener { viewModel.setCategory(VersionCategory.SNAPSHOT) }
-        binding.btnFilterBeta.setOnClickListener { viewModel.setCategory(VersionCategory.OLD_BETA) }
-        binding.btnFilterAlpha.setOnClickListener { viewModel.setCategory(VersionCategory.OLD_ALPHA) }
-    }
-
-    private fun setupQuickModals() {
-        binding.chipActiveAccount.setOnClickListener {
-            AccountsBottomSheet.show(this, this, viewModel) {
-                openOfflineSkinDialog()
-            }
+        binding.btnDiscord.setOnClickListener {
+            openExternalUrlSafely(UpdateChecker.DISCORD_INVITE_URL)
         }
-        binding.chipRamSettings.setOnClickListener {
-            openSettingsSheet()
-        }
-        binding.btnOpenSettings.setOnClickListener {
-            openSettingsSheet()
+        binding.btnGithub.setOnClickListener {
+            openExternalUrlSafely(UpdateChecker.RELEASES_FALLBACK_URL)
         }
     }
 
@@ -222,40 +343,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupCommunityLinks() {
-        binding.btnDiscord.setOnClickListener {
-            openExternalUrlSafely(UpdateChecker.DISCORD_INVITE_URL)
-        }
-        binding.btnGithub.setOnClickListener {
-            openExternalUrlSafely(UpdateChecker.RELEASES_FALLBACK_URL)
-        }
-    }
-
-    private fun checkForAppUpdates() {
-        lifecycleScope.launch {
-            val update = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME) ?: return@launch
-            if (isFinishing || isDestroyed) return@launch
-            val displayTag = if (update.tagName.startsWith("v", ignoreCase = true)) {
-                update.tagName
-            } else {
-                "v${update.tagName}"
-            }
-            binding.tvUpdateVersionText.text = "$displayTag ready on GitHub"
-            binding.layoutUpdateBanner.visibility = View.VISIBLE
-            binding.btnDownloadUpdate.setOnClickListener {
-                openExternalUrlSafely(update.htmlUrl)
-            }
-            binding.btnDismissUpdate.setOnClickListener {
-                binding.layoutUpdateBanner.visibility = View.GONE
-            }
-        }
-    }
-
     private fun openExternalUrlSafely(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "No browser app installed to open link", Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {
+            Toast.makeText(this, "Unable to open link", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -267,25 +361,14 @@ class MainActivity : AppCompatActivity() {
                         when (state) {
                             is ManifestUiState.Loading -> {
                                 lastShownManifestError = null
-                                binding.progressManifest.visibility = View.VISIBLE
-                                binding.layoutManifestError.visibility = View.GONE
                             }
 
                             is ManifestUiState.Success -> {
                                 lastShownManifestError = null
-                                binding.progressManifest.visibility = View.GONE
-                                binding.layoutManifestError.visibility = View.GONE
-                                versionAdapter.submitList(state.filteredVersions)
-                                val launcherMb = viewModel.getCurrentLauncherMemoryMb()
-                                val totalMb = viewModel.getDeviceTotalRamMb()
-                                binding.tvLauncherMemory.text =
-                                    "RAM ${launcherMb}MB/${totalMb}MB • ${state.allVersions.size} versions"
+                                updateLauncherMemoryLabel()
                             }
 
                             is ManifestUiState.Error -> {
-                                binding.progressManifest.visibility = View.GONE
-                                binding.layoutManifestError.visibility = View.VISIBLE
-                                binding.tvManifestError.text = "[${state.errorCode.code}] ${state.message}"
                                 val key = "${state.errorCode.code}:${state.message}"
                                 if (lastShownManifestError != key) {
                                     lastShownManifestError = key
@@ -302,27 +385,26 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 launch {
-                    viewModel.selectedCategory.collect { category ->
-                        updateCategoryButtonStyles(category)
-                    }
-                }
-
-                launch {
-                    viewModel.selectedVersion.collect { entry ->
-                        versionAdapter.setSelectedVersionId(entry?.id)
-                        updateHeroCard()
+                    viewModel.selectedVersion.collect {
+                        updateGameInstanceCard()
                     }
                 }
 
                 launch {
                     viewModel.selectedDetail.collect {
-                        updateHeroCard()
+                        updateGameInstanceCard()
                     }
                 }
 
                 launch {
                     viewModel.settings.collect {
-                        updateHeroCard()
+                        updateGameInstanceCard()
+                    }
+                }
+
+                launch {
+                    viewModel.releaseState.collect { releaseUi ->
+                        renderReleaseDrawerState(releaseUi)
                     }
                 }
 
@@ -356,7 +438,7 @@ class MainActivity : AppCompatActivity() {
 
                 launch {
                     viewModel.account.collect { acc ->
-                        binding.chipActiveAccount.text = acc.username
+                        renderAccountRow(acc)
                     }
                 }
 
@@ -393,33 +475,119 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateCategoryButtonStyles(selected: VersionCategory) {
-        val activeColor = ContextCompat.getColor(this, R.color.emerald_primary)
-        val activeBg = ContextCompat.getColor(this, R.color.emerald_tint)
-        val inactiveColor = ContextCompat.getColor(this, R.color.text_secondary)
-        val inactiveBg = ContextCompat.getColor(this, android.R.color.transparent)
-        val inactiveStroke = ContextCompat.getColor(this, R.color.bg_stroke)
+    private fun renderReleaseDrawerState(state: ReleaseUiState) {
+        when (state) {
+            is ReleaseUiState.Loading -> {
+                binding.viewUpdateBadgeDot.visibility = View.GONE
+                binding.progressDrawerUpdates.visibility = View.VISIBLE
+                binding.tvDrawerUpdateBadge.text = "Checking GitHub Releases…"
+                binding.tvDrawerUpdateBadge.setTextColor(
+                    ContextCompat.getColor(this, R.color.text_secondary)
+                )
+                binding.tvDrawerReleaseTitle.text = ""
+                binding.tvDrawerReleaseDate.text = ""
+                binding.tvDrawerChangelog.text = "Fetching changelog from GitHub…"
+            }
 
-        val pairs = listOf(
-            binding.btnFilterAll to VersionCategory.ALL,
-            binding.btnFilterRelease to VersionCategory.RELEASE,
-            binding.btnFilterSnapshot to VersionCategory.SNAPSHOT,
-            binding.btnFilterBeta to VersionCategory.OLD_BETA,
-            binding.btnFilterAlpha to VersionCategory.OLD_ALPHA
-        )
-        pairs.forEach { (btn, cat) ->
-            val isSelected = cat == selected
-            btn.setTextColor(if (isSelected) activeColor else inactiveColor)
-            btn.backgroundTintList = ColorStateList.valueOf(if (isSelected) activeBg else inactiveBg)
-            btn.strokeColor = ColorStateList.valueOf(if (isSelected) activeColor else inactiveStroke)
+            is ReleaseUiState.Loaded -> {
+                val info = state.details
+                latestReleaseDownloadUrl = info.htmlUrl
+                binding.progressDrawerUpdates.visibility = View.GONE
+                val displayTag = if (info.tagName.startsWith("v", ignoreCase = true)) {
+                    info.tagName
+                } else {
+                    "v${info.tagName}"
+                }
+
+                if (info.isUpdateAvailable) {
+                    binding.viewUpdateBadgeDot.visibility = View.VISIBLE
+                    binding.tvDrawerUpdateBadge.text = "Update available: $displayTag"
+                    binding.tvDrawerUpdateBadge.setTextColor(
+                        ContextCompat.getColor(this, R.color.emerald_primary)
+                    )
+                } else {
+                    binding.viewUpdateBadgeDot.visibility = View.GONE
+                    binding.tvDrawerUpdateBadge.text = "Up to date ($displayTag)"
+                    binding.tvDrawerUpdateBadge.setTextColor(
+                        ContextCompat.getColor(this, R.color.emerald_primary)
+                    )
+                }
+
+                binding.tvDrawerReleaseTitle.text = info.title
+                binding.tvDrawerReleaseDate.text = if (info.publishedDate.isNotBlank()) {
+                    "Published ${info.publishedDate}"
+                } else {
+                    ""
+                }
+                binding.tvDrawerChangelog.text = info.changelog
+            }
+
+            is ReleaseUiState.Unavailable -> {
+                latestReleaseDownloadUrl = UpdateChecker.RELEASES_FALLBACK_URL
+                binding.viewUpdateBadgeDot.visibility = View.GONE
+                binding.progressDrawerUpdates.visibility = View.GONE
+                binding.tvDrawerUpdateBadge.text = "Offline / Unreachable"
+                binding.tvDrawerUpdateBadge.setTextColor(
+                    ContextCompat.getColor(this, R.color.text_secondary)
+                )
+                binding.tvDrawerReleaseTitle.text = "GitHub Releases"
+                binding.tvDrawerReleaseDate.text = ""
+                binding.tvDrawerChangelog.text =
+                    "Unable to load release notes right now. Tap Refresh or Download Latest to open GitHub Releases."
+            }
         }
     }
 
-    private fun updateHeroCard() {
+    private fun renderAccountRow(acc: AccountModel) {
+        binding.tvActiveAccountName.text = acc.username
+        binding.tvActiveAccountStatus.text = if (acc.isMicrosoft) {
+            "Microsoft Account"
+        } else {
+            "Offline Account"
+        }
+
+        val skinFile = OfflineSkinManager.skinFile(this)
+        val headBitmap = if (!acc.isMicrosoft && skinFile.exists()) {
+            OfflineSkinManager.extractCrispHeadBitmap(skinFile)
+        } else {
+            null
+        }
+        if (headBitmap != null) {
+            binding.ivMainAccountHead.setImageBitmap(headBitmap)
+        } else {
+            binding.ivMainAccountHead.setImageResource(R.drawable.ic_skin_head)
+        }
+    }
+
+    private fun updateLauncherMemoryLabel() {
+        val launcherMb = viewModel.getCurrentLauncherMemoryMb()
+        binding.tvLauncherMemory.text = "${launcherMb}MB RAM"
+    }
+
+    private fun updateGameInstanceCard() {
+        updateLauncherMemoryLabel()
         val entry = viewModel.selectedVersion.value
         val detail = viewModel.selectedDetail.value
         val settings = viewModel.settings.value
         val runtime = viewModel.resolveRuntimeForSelection()
+
+        val effectiveRamMb = if (settings.isUltraLowEndModeEnabled) {
+            PotatoModeManager.ULTRA_LOW_XMX_MB
+        } else {
+            settings.allocatedRamMb
+        }
+        val ramGb = effectiveRamMb / 1024.0
+        binding.chipRamStatus.text = String.format(Locale.US, "RAM: %.1f GB", ramGb)
+
+        val potatoOn = settings.isUltraLowEndModeEnabled
+        binding.chipPotatoStatus.text = if (potatoOn) "Potato Mode: ON" else "Potato Mode: OFF"
+        binding.chipPotatoStatus.setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (potatoOn) R.color.emerald_primary else R.color.text_secondary
+            )
+        )
+
         val requiredJava = if (entry != null) {
             settings.javaRuntimeOverride?.majorVersion
                 ?: JavaRuntimeManager.getRequiredJavaVersion(entry.id, detail?.javaVersion?.majorVersion)
@@ -427,39 +595,28 @@ class MainActivity : AppCompatActivity() {
             settings.javaRuntimeOverride?.majorVersion ?: 21
         }
         binding.tvSelectedRuntimeBadge.text = if (settings.javaRuntimeOverride != null) {
-            "JRE $requiredJava (LOCKED)"
+            "JRE $requiredJava • Vanilla (Locked)"
         } else {
-            "JRE $requiredJava"
+            "JRE $requiredJava • Vanilla"
         }
-        val effectiveRamMb = if (settings.isUltraLowEndModeEnabled) {
-            com.example.engine.PotatoModeManager.ULTRA_LOW_XMX_MB
-        } else {
-            settings.allocatedRamMb
-        }
-        binding.chipRamSettings.text = "$effectiveRamMb MB"
 
         if (entry == null) {
             binding.tvSelectedVersionTitle.text = "Select a Minecraft version"
-            binding.tvSelectedRuntimeInfo.text = "Loading Mojang manifest…"
+            binding.tvSelectedRuntimeWarning.visibility = View.GONE
             return
         }
 
-        val installed = viewModel.repository.isVersionInstalled(entry.id)
+        binding.tvSelectedVersionTitle.text = "${entry.category.displayLabel} ${entry.id}"
         val is32BitIncompatible = JavaRuntimeManager(this).is32BitDevice() && runtime != JvmRuntime.JAVA_8
-        val resPct = if (settings.isUltraLowEndModeEnabled) {
-            50
-        } else {
-            (settings.resolutionScale * 100f).toInt()
-        }
-        binding.tvSelectedVersionTitle.text = "${entry.id} • ${entry.category.displayLabel}"
-        binding.tvSelectedRuntimeInfo.text = when {
-            is32BitIncompatible ->
+        if (is32BitIncompatible) {
+            binding.tvSelectedRuntimeWarning.visibility = View.VISIBLE
+            binding.tvSelectedRuntimeWarning.text =
                 "32-bit ABI: ${runtime.displayName} unsupported — pick MC ≤ 1.16.5 (JRE 8)"
-            settings.isUltraLowEndModeEnabled ->
-                "${settings.renderer.name} • 1GB Ultra-Low Mode • ${resPct}% Scale"
-            else ->
-                "${settings.renderer.name} • ${settings.gcPreset.name.replace('_', ' ')} • ${resPct}% Scale"
+        } else {
+            binding.tvSelectedRuntimeWarning.visibility = View.GONE
         }
+
+        val installed = viewModel.repository.isVersionInstalled(entry.id)
         binding.btnLaunchGame.setText(if (installed) R.string.btn_launch_ready else R.string.btn_launch)
     }
 
@@ -511,7 +668,7 @@ class MainActivity : AppCompatActivity() {
         account: AccountModel,
         killLauncher: Boolean
     ) {
-        val gameDir = com.example.engine.VersionInstaller.resolveMinecraftDir(this)
+        val gameDir = VersionInstaller.resolveMinecraftDir(this)
         runCatching {
             OfflineSkinManager.prepareSkinPackForLaunch(
                 context = this,
@@ -573,7 +730,7 @@ class MainActivity : AppCompatActivity() {
             throwableOrMessage = report,
             neutralButtonLabel = "Manual Java Install",
             onNeutralClick = {
-                com.example.engine.ManualJavaInstaller.showInstallDialog(this) {
+                ManualJavaInstaller.showInstallDialog(this) {
                     manualJrePickerLauncher.launch(arrayOf("*/*"))
                 }
             }

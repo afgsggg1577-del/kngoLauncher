@@ -186,6 +186,7 @@ class LauncherApp : Application() {
                     traceSummary.contains("unsatisfiedlinkerror") ||
                     traceSummary.contains("dlopen") ||
                     traceSummary.contains("libjvm") ||
+                    traceSummary.contains("libjre_launcher") ||
                     traceSummary.contains("liblitecraft_jni") ||
                     traceSummary.contains("jni") -> ErrorCode.ERR_401
 

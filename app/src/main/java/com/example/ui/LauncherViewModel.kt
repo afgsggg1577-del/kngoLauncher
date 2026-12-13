@@ -16,16 +16,25 @@ import com.example.data.model.VersionCategory
 import com.example.data.model.VersionDetail
 import com.example.data.model.VersionEntry
 import com.example.data.remote.DeviceCodePrompt
+import com.example.data.remote.LatestReleaseDetails
 import com.example.data.remote.MicrosoftAuthManager
 import com.example.data.remote.MojangRepository
+import com.example.data.remote.UpdateChecker
 import com.example.engine.AssetDownloader
 import com.example.engine.JavaRuntimeManager
+import com.example.engine.PojavComponentFetcher
 import com.example.engine.VersionInstaller
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+sealed class ReleaseUiState {
+    data object Loading : ReleaseUiState()
+    data class Loaded(val details: LatestReleaseDetails) : ReleaseUiState()
+    data object Unavailable : ReleaseUiState()
+}
 
 sealed class ManifestUiState {
     data object Loading : ManifestUiState()
@@ -63,6 +72,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val prefs = app.preferences
     val repository = MojangRepository(app, app.okHttpClient, app.moshi)
     private val assetDownloader = AssetDownloader(app.okHttpClient)
+    private val componentFetcher = PojavComponentFetcher(app, app.moshi)
     val versionInstaller = VersionInstaller(app, app.okHttpClient, app.moshi, assetDownloader)
     val accountRepository = AccountRepository(app, app.moshi)
     private val authManager = MicrosoftAuthManager(app.okHttpClient)
@@ -93,9 +103,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _msAuthState = MutableStateFlow<MsAuthUiState>(MsAuthUiState.Idle)
     val msAuthState: StateFlow<MsAuthUiState> = _msAuthState.asStateFlow()
 
+    private val _releaseState = MutableStateFlow<ReleaseUiState>(ReleaseUiState.Loading)
+    val releaseState: StateFlow<ReleaseUiState> = _releaseState.asStateFlow()
+
     val downloadProgress: StateFlow<DownloadProgress> = versionInstaller.progress
 
     private var downloadJob: Job? = null
+    private var bootstrapJob: Job? = null
     private var pollJob: Job? = null
     private var cachedVersions: List<VersionEntry> = emptyList()
     private var latestRelease: String = ""
@@ -103,6 +117,45 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         loadManifest(forceRefresh = false)
+        refreshLatestReleaseInfo(com.example.BuildConfig.VERSION_NAME)
+    }
+
+    fun refreshLatestReleaseInfo(currentVersionName: String = com.example.BuildConfig.VERSION_NAME) {
+        viewModelScope.launch {
+            _releaseState.value = ReleaseUiState.Loading
+            val details = UpdateChecker.fetchLatestReleaseDetails(currentVersionName)
+            _releaseState.value = if (details != null) {
+                ReleaseUiState.Loaded(details)
+            } else {
+                ReleaseUiState.Unavailable
+            }
+        }
+    }
+
+    fun ensureComponentsOnFirstLaunch(
+        onError: (ErrorCode, String, Throwable?) -> Unit = { _, _, _ -> }
+    ) {
+        if (prefs.hasAttemptedV3ComponentBootstrap()) return
+        val defaultRuntime = if (componentFetcher.is32BitDevice()) JvmRuntime.JAVA_8 else JvmRuntime.JAVA_21
+        if (componentFetcher.hasAllCoreComponents(defaultRuntime)) {
+            prefs.markV3ComponentBootstrapAttempted()
+            return
+        }
+        if (bootstrapJob?.isActive == true) return
+        prefs.markV3ComponentBootstrapAttempted()
+
+        bootstrapJob = viewModelScope.launch {
+            componentFetcher.ensureDefaultComponentsOnFirstLaunch { progressState ->
+                assetDownloader.publishStatus(progressState)
+            }.onFailure { err ->
+                val code = (err as? LauncherModuleException)?.errorCode ?: ErrorCode.ERR_201
+                onError(
+                    code,
+                    err.message ?: "Failed to fetch PojavLauncher runtime components",
+                    err
+                )
+            }
+        }
     }
 
     fun loadManifest(forceRefresh: Boolean) {
@@ -237,6 +290,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun cancelDownload() {
         downloadJob?.cancel()
         downloadJob = null
+        bootstrapJob?.cancel()
+        bootstrapJob = null
     }
 
     fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {

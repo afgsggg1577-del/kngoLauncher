@@ -2,13 +2,28 @@
 <resources>
     <string name="app_name">kngoLauncher</string>
     <string name="game_process_label">kngoLauncher Engine</string>
-    <string name="app_version_badge">v2.2 BETA</string>
-    <string name="about_title">About kngoLauncher v2.2-beta</string>
+    <string name="app_version_badge">v3.0</string>
+    <string name="about_title">About kngoLauncher v3.0</string>
 
     <string name="btn_discord">Discord</string>
+    <string name="btn_discord_community">Discord Community</string>
     <string name="btn_github">GitHub</string>
+    <string name="btn_github_source">GitHub Source</string>
     <string name="btn_download_update">Download</string>
+    <string name="btn_download_latest">Download Latest</string>
     <string name="update_available_title">UPDATE AVAILABLE</string>
+    <string name="updates_drawer_title">Updates &amp; Releases</string>
+    <string name="updates_drawer_desc">Check for kngoLauncher releases &amp; changelogs</string>
+    <string name="updates_open_button_desc">Open Updates &amp; Releases drawer</string>
+    <string name="updates_close_button_desc">Close Updates &amp; Releases drawer</string>
+    <string name="support_banner_title">Encountered an issue?</string>
+    <string name="support_banner_subtitle">Report it on our Discord server!</string>
+    <string name="orientation_landscape_label">Landscape / أفقي</string>
+    <string name="orientation_portrait_label">Portrait / عمودي</string>
+    <string name="card_mc_java_header">MINECRAFT: JAVA EDITION</string>
+    <string name="label_active_account">Active Account</string>
+    <string name="btn_change">Change</string>
+    <string name="version_picker_title">Select Minecraft Version</string>
 
     <string name="cat_all">All</string>
     <string name="cat_release">Releases</string>
@@ -17,8 +32,8 @@
     <string name="cat_old_alpha">Old Alpha</string>
 
     <string name="search_versions_hint">Filter version (1.21.4, b1.7.3)…</string>
-    <string name="btn_launch">DOWNLOAD &amp; PLAY</string>
-    <string name="btn_launch_ready">PLAY</string>
+    <string name="btn_launch">PLAY GAME ▶</string>
+    <string name="btn_launch_ready">PLAY GAME ▶</string>
     <string name="btn_cancel">Cancel</string>
     <string name="btn_refresh">Refresh Manifest</string>
 

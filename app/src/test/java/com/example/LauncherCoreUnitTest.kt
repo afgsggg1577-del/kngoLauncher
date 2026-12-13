@@ -320,7 +320,9 @@ class LauncherCoreUnitTest {
         assertTrue(JavaRuntimeManager.REQUIRED_POJAV_NATIVES.contains("libgl4es_114.so"))
         assertTrue(JavaRuntimeManager.REQUIRED_POJAV_NATIVES.contains("liblwjgl.so"))
         assertTrue(JavaRuntimeManager.REQUIRED_POJAV_NATIVES.contains("liblwjgl_opengl.so"))
+        assertTrue(JavaRuntimeManager.REQUIRED_POJAV_NATIVES.contains("liblwjgl_stb.so"))
         assertTrue(JavaRuntimeManager.REQUIRED_POJAV_NATIVES.contains("libopenal.so"))
+        assertTrue(JavaRuntimeManager.REQUIRED_POJAV_NATIVES.contains("libawt_xawt.so"))
         assertTrue(JavaRuntimeManager.REQUIRED_POJAV_NATIVES.contains("libpojavexec.so"))
 
         // Low-end GPU compat fallback env overrides
@@ -511,6 +513,25 @@ class LauncherCoreUnitTest {
         assertFalse(checker.isNewerVersion("v2.1beta", "2.1-beta"))
         assertFalse(checker.isNewerVersion("v2.2-beta", "2.2beta"))
         assertTrue(checker.isNewerVersion("v2.2", "2.2-beta"))
+
+        val releaseWithBodyJson = """
+            [
+              {
+                "tag_name": "v3.1",
+                "name": "kngoLauncher v3.1",
+                "body": "- Added right-side updates drawer\n- Improved GL4ES startup",
+                "published_at": "2026-12-12T05:00:00Z",
+                "draft": false,
+                "html_url": "https://github.com/afgsggg1577-del/kngoLauncher/releases/tag/v3.1"
+              }
+            ]
+        """.trimIndent()
+        val details = requireNotNull(checker.parseLatestReleaseFromJson(releaseWithBodyJson, "3.0"))
+        assertTrue(details.isUpdateAvailable)
+        assertEquals("v3.1", details.tagName)
+        assertEquals("kngoLauncher v3.1", details.title)
+        assertEquals("2026-12-12", details.publishedDate)
+        assertTrue(details.changelog.contains("Added right-side updates drawer"))
     }
 
     @Test
@@ -866,6 +887,79 @@ class LauncherCoreUnitTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun `pojav component fetcher extracts native libraries, lwjgl wrapper jar, and exports v3 launch env`() {
+        assertEquals("kngoLauncher-v3", com.example.engine.PojavComponentFetcher.USER_AGENT)
+        assertTrue(
+            com.example.engine.PojavComponentFetcher.REQUIRED_SO_LIBS.containsAll(
+                listOf(
+                    "libgl4es_114.so",
+                    "liblwjgl.so",
+                    "liblwjgl_opengl.so",
+                    "liblwjgl_stb.so",
+                    "libopenal.so",
+                    "libawt_xawt.so"
+                )
+            )
+        )
+
+        val env = LaunchArgumentBuilder.buildEnvironmentVariables(
+            settings = LauncherSettings(
+                allocatedRamMb = 1024,
+                gcPreset = GcPreset.LOW_RAM_G1GC,
+                renderer = RendererBackend.GL4ES,
+                killLauncherOnLaunch = true,
+                customJvmArgs = "",
+                controlOpacity = 0.72f,
+                controlScale = 1.0f
+            ),
+            runtimeDirPath = "/data/user/0/app/files/runtimes/jre-21",
+            nativesDirPath = "/data/user/0/app/files/natives/arm64-v8a",
+            jreSubArch = "aarch64"
+        )
+        assertEquals("2", env["LIBGL_ES"])
+        assertEquals("3", env["LIBGL_MIPMAP"])
+        assertEquals("1", env["LIBGL_NORMALIZE"])
+        assertEquals("libgl4es_114.so", env["ORG_LWJGL_OPENGL_LIBNAME"])
+        assertTrue(env.getValue("LD_LIBRARY_PATH").contains("/data/user/0/app/files/runtimes/jre-21/lib/aarch64"))
+
+        // Verify PojavComponentFetcher ZIP extraction for arm64-v8a .so libs and lwjgl-glfw-classes.jar -> lwjgl.jar
+        val tempDir = java.nio.file.Files.createTempDirectory("kngolauncher_v3_comp_test").toFile()
+        try {
+            val bundleZip = File(tempDir, "pojav-bundle.zip")
+            val nativesOut = File(tempDir, "natives/arm64-v8a")
+            java.util.zip.ZipOutputStream(bundleZip.outputStream()).use { zos ->
+                val entries = listOf(
+                    "lib/arm64-v8a/libgl4es_114.so",
+                    "lib/arm64-v8a/liblwjgl.so",
+                    "lib/arm64-v8a/liblwjgl_opengl.so",
+                    "lib/arm64-v8a/liblwjgl_stb.so",
+                    "lib/arm64-v8a/libopenal.so",
+                    "lib/arm64-v8a/libawt_xawt.so",
+                    "assets/components/lwjgl3/lwjgl-glfw-classes.jar"
+                )
+                entries.forEach { path ->
+                    zos.putNextEntry(java.util.zip.ZipEntry(path))
+                    zos.write(byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
+                    zos.closeEntry()
+                }
+            }
+
+            val extracted = com.example.engine.PojavComponentFetcher.extractNativeComponentsFromBundle(
+                bundleArchive = bundleZip,
+                targetNativesDir = nativesOut,
+                primaryAbi = "arm64-v8a"
+            )
+            assertEquals(7, extracted.size)
+            assertTrue(File(nativesOut, "libgl4es_114.so").exists())
+            assertTrue(File(nativesOut, "liblwjgl_stb.so").exists())
+            assertTrue(File(nativesOut, "libawt_xawt.so").exists())
+            assertTrue(File(nativesOut, "lwjgl.jar").exists())
+        } finally {
+            tempDir.deleteRecursively()
         }
     }
 }

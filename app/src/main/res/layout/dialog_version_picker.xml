@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/bg_surface"
+    android:padding="16dp">
+
+    <TextView
+        android:id="@+id/tvPickerTitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:text="@string/version_picker_title"
+        android:textColor="@color/text_primary"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        app:layout_constraintBottom_toBottomOf="@id/btnPickerClose"
+        app:layout_constraintEnd_toStartOf="@id/btnPickerRefresh"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@id/btnPickerClose" />
+
+    <ImageButton
+        android:id="@+id/btnPickerRefresh"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/bg_icon_button"
+        android:contentDescription="@string/btn_refresh"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
+        android:padding="9dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_refresh"
+        app:layout_constraintEnd_toStartOf="@id/btnPickerClose"
+        app:layout_constraintTop_toTopOf="parent"
+        app:tint="@color/emerald_primary" />
+
+    <TextView
+        android:id="@+id/btnPickerClose"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/bg_icon_button"
+        android:clickable="true"
+        android:contentDescription="@string/btn_cancel"
+        android:focusable="true"
+        android:gravity="center"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
+        android:text="×"
+        android:textColor="@color/text_secondary"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <HorizontalScrollView
+        android:id="@+id/scrollPickerCategories"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:scrollbars="none"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/btnPickerClose">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickerAll"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/cat_all"
+                android:textSize="12sp"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/bg_stroke" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickerRelease"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/cat_release"
+                android:textSize="12sp"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/bg_stroke" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickerSnapshot"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/cat_snapshot"
+                android:textSize="12sp"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/bg_stroke" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickerBeta"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/cat_old_beta"
+                android:textSize="12sp"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/bg_stroke" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickerAlpha"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="@string/cat_old_alpha"
+                android:textSize="12sp"
+                app:cornerRadius="8dp"
+                app:strokeColor="@color/bg_stroke" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <EditText
+        android:id="@+id/etPickerSearch"
+        android:layout_width="0dp"
+        android:layout_height="46dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_elevated_box"
+        android:hint="@string/search_versions_hint"
+        android:imeOptions="actionSearch"
+        android:inputType="text"
+        android:maxLines="1"
+        android:paddingHorizontal="14dp"
+        android:textColor="@color/text_primary"
+        android:textColorHint="@color/text_secondary"
+        android:textSize="14sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/scrollPickerCategories" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/recyclerPickerVersions"
+        android:layout_width="0dp"
+        android:layout_height="340dp"
+        android:layout_marginTop="10dp"
+        android:clipToPadding="false"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/etPickerSearch" />
+
+    <ProgressBar
+        android:id="@+id/progressPickerManifest"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:indeterminateTint="@color/emerald_primary"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/recyclerPickerVersions"
+        app:layout_constraintEnd_toEndOf="@id/recyclerPickerVersions"
+        app:layout_constraintStart_toStartOf="@id/recyclerPickerVersions"
+        app:layout_constraintTop_toTopOf="@id/recyclerPickerVersions" />
+
+    <LinearLayout
+        android:id="@+id/layoutPickerError"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:background="@drawable/bg_card_surface"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/recyclerPickerVersions"
+        app:layout_constraintEnd_toEndOf="@id/recyclerPickerVersions"
+        app:layout_constraintStart_toStartOf="@id/recyclerPickerVersions"
+        app:layout_constraintTop_toTopOf="@id/recyclerPickerVersions">
+
+        <TextView
+            android:id="@+id/tvPickerError"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPickerRetry"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="@color/emerald_primary"
+            android:stateListAnimator="@null"
+            android:text="@string/btn_refresh"
+            android:textColor="@color/text_on_emerald"
+            android:textStyle="bold"
+            app:cornerRadius="8dp"
+            app:elevation="0dp" />
+    </LinearLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

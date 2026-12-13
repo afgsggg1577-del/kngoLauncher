@@ -10,10 +10,12 @@ import java.io.File
 
 /**
  * JNI Bridge connecting Android's :game process to native HotSpot JVM & GL4ES/LWJGL:
- *  1. Verify JRE, libjvm.so, libgl4es_114.so, liblwjgl.so, liblwjgl_opengl.so, and libopenal.so
+ *  1. Verify JRE, libjvm.so, libgl4es_114.so, liblwjgl.so, liblwjgl_opengl.so, liblwjgl_stb.so,
+ *     libopenal.so, and libawt_xawt.so
  *  2. Bind SurfaceView ANativeWindow & initialize EGL/GLES2 context via nativeSetSurface
- *  3. Export GL4ES / Java environment variables via setenv() & redirect stdio to latestlog.txt
- *  4. Safely dlopen() JRE + renderer + LWJGL natives and invoke JNI_CreateJavaVM()
+ *  3. Export JAVA_HOME, LD_LIBRARY_PATH, LIBGL_ES, LIBGL_MIPMAP, LIBGL_NORMALIZE, and
+ *     ORG_LWJGL_OPENGL_LIBNAME via setenv() in C++ & redirect stdio to latestlog.txt
+ *  4. Safely dlopen() dependencies in strict order and invoke JNI_CreateJavaVM()
  */
 object JvmBridge {
 
@@ -23,9 +25,14 @@ object JvmBridge {
 
     init {
         nativeLibLoaded = runCatching {
-            System.loadLibrary("litecraft_jni")
+            System.loadLibrary("jre_launcher")
             true
-        }.getOrDefault(false)
+        }.getOrElse {
+            runCatching {
+                System.loadLibrary("litecraft_jni")
+                true
+            }.getOrDefault(false)
+        }
     }
 
     fun isNativeBridgeLoaded(): Boolean = nativeLibLoaded
@@ -73,7 +80,10 @@ object JvmBridge {
     external fun nativeStartJvm(
         jvmLibPath: String,
         jliLibPath: String,
+        runtimeDirPath: String,
+        jreSubArch: String,
         gl4esLibPath: String,
+        gl4esLibName: String,
         nativesDirPath: String,
         logFilePath: String,
         jvmArgs: Array<String>,
@@ -216,7 +226,10 @@ object JvmBridge {
             nativeStartJvm(
                 jvmLibPath = jvmLib.absolutePath,
                 jliLibPath = jliLibPath,
+                runtimeDirPath = preflight.expectedRuntimeDir.absolutePath,
+                jreSubArch = runtimeManager.jreSubArchFolder(),
                 gl4esLibPath = gl4esLib.absolutePath,
+                gl4esLibName = settings.renderer.libName,
                 nativesDirPath = preflight.expectedNativesDir.absolutePath,
                 logFilePath = logFile,
                 jvmArgs = spec.jvmFlags.toTypedArray(),
