@@ -15,9 +15,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.ErrorCode
 import com.example.ErrorDialogManager
 import com.example.LauncherApp
+import com.example.LauncherModuleException
 import com.example.R
 import com.example.data.model.AccountModel
 import com.example.data.model.AccountType
+import com.example.data.model.ExecutionBackend
 import com.example.data.model.GcPreset
 import com.example.data.model.JvmRuntime
 import com.example.data.model.LauncherSettings
@@ -33,6 +35,7 @@ import com.example.engine.NativeLoadResult
 import com.example.engine.PotatoModeManager
 import com.example.engine.RuntimePreFlightResult
 import com.example.engine.VersionInstaller
+import com.example.engine.VirtualWinLauncher
 import com.squareup.moshi.Moshi
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -58,6 +61,8 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private val jvmProcessActive = AtomicBoolean(false)
     @Volatile
     private var surfaceActive = false
+    @Volatile
+    private var activeVirtualProcess: Process? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,7 +138,11 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun setupControlsAndToolbar() {
         val modeSuffix = if (settings.isUltraLowEndModeEnabled) " • 1GB Mode (50%)" else ""
         binding.tvGameHudStatus.text =
-            "MC $versionId • ${settings.allocatedRamMb}MB • ${settings.renderer.name} • JRE ${runtime.majorVersion}$modeSuffix"
+            if (settings.executionBackend == ExecutionBackend.VIRTUAL_WINDOWS_MOJO) {
+                "MC $versionId • ${settings.allocatedRamMb}MB • Wine+Box64 (Mojo Style)$modeSuffix"
+            } else {
+                "MC $versionId • ${settings.allocatedRamMb}MB • ${settings.renderer.name} • JRE ${runtime.majorVersion}$modeSuffix"
+            }
 
         binding.touchOverlay.inputBridge = object : TouchControlOverlay.InputBridge {
             override fun sendKeyEvent(glfwKeyCode: Int, isPressed: Boolean) {
@@ -393,6 +402,47 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     return@thread
                 }
 
+                if (settings.executionBackend == ExecutionBackend.VIRTUAL_WINDOWS_MOJO) {
+                    if (settings.isUltraLowEndModeEnabled) {
+                        PotatoModeManager.applyUltraLowEndOptionsTxt(mcDir)
+                        logBoth("[PotatoMode] Ultra-Low End Mode active under Virtual Windows Env.")
+                    }
+                    try {
+                        VirtualWinLauncher.launch(
+                            context = applicationContext,
+                            detail = detail,
+                            settings = settings,
+                            account = account,
+                            runtime = runtime,
+                            windowWidth = scaledWidth,
+                            windowHeight = scaledHeight,
+                            onProcessStarted = { proc ->
+                                activeVirtualProcess = proc
+                                jvmProcessActive.set(true)
+                            },
+                            onLog = { line -> appendLog(line) }
+                        )
+                    } catch (e: LauncherModuleException) {
+                        logBoth("[VirtualWinEnv/${e.errorCode.code}] ${e.message}")
+                        reportGameErrorCrossProcess(
+                            errorCode = e.errorCode,
+                            title = e.errorCode.defaultTitle,
+                            throwableOrMessage = e
+                        )
+                    } catch (t: Throwable) {
+                        logBoth("[VirtualWinEnv/${ErrorCode.ERR_601.code}] ${t.message}")
+                        reportGameErrorCrossProcess(
+                            errorCode = ErrorCode.ERR_601,
+                            title = ErrorCode.ERR_601.defaultTitle,
+                            throwableOrMessage = t
+                        )
+                    } finally {
+                        activeVirtualProcess = null
+                        jvmProcessActive.set(false)
+                    }
+                    return@thread
+                }
+
                 var lowEndCompatForced = false
                 var nativeLoadResult = loadExtractedNatives(runtimeManager, ::logBoth)
 
@@ -540,14 +590,17 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private fun verifyLocalGameFiles(mcDir: File, detail: VersionDetail): List<String> {
         val missing = mutableListOf<String>()
-        val clientJar = File(mcDir, "versions/${detail.id}/${detail.id}.jar")
+        val effective = VersionInstaller.resolveMergedVersionDetail(mcDir, detail)
+        val clientJar = VersionInstaller.resolveClientJar(mcDir, effective)
         if (!clientJar.exists() || clientJar.length() == 0L) {
-            missing.add("versions/${detail.id}/${detail.id}.jar")
+            missing.add("versions/${effective.inheritsFrom ?: effective.id}/${effective.inheritsFrom ?: effective.id}.jar")
         }
         val libRoot = File(mcDir, "libraries")
-        detail.libraries.forEach { lib ->
+        effective.libraries.forEach { lib ->
             if (!VersionInstaller.isLibraryAllowedOnAndroid(lib)) return@forEach
-            val relPath = VersionInstaller.resolveLibraryArtifact(lib)?.path ?: return@forEach
+            val artifact = VersionInstaller.resolveLibraryArtifact(lib) ?: return@forEach
+            if (artifact.url.isBlank()) return@forEach
+            val relPath = artifact.path ?: return@forEach
             val lower = relPath.lowercase()
             if (lower.contains("natives-windows") || lower.contains("natives-macos") || lower.contains("natives-osx")) {
                 return@forEach
@@ -653,15 +706,22 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         JvmBridge.safeDestroySurface()
     }
 
+    override fun onDestroy() {
+        runCatching { activeVirtualProcess?.destroy() }
+        activeVirtualProcess = null
+        super.onDestroy()
+    }
+
     private fun loadLocalVersionDetail(mcDir: File): VersionDetail? {
         val jsonFile = File(mcDir, "versions/$versionId/$versionId.json")
         if (!jsonFile.exists()) return null
         return runCatching {
-            Moshi.Builder()
+            val raw = Moshi.Builder()
                 .add(VersionArgItemAdapter())
                 .build()
                 .adapter(VersionDetail::class.java)
-                .fromJson(jsonFile.readText())
+                .fromJson(jsonFile.readText()) ?: return@runCatching null
+            VersionInstaller.resolveMergedVersionDetail(mcDir, raw)
         }.getOrNull()
     }
 

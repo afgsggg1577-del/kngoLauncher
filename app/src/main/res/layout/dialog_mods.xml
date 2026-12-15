@@ -1,0 +1,434 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_dialog_surface"
+    android:padding="16dp">
+
+    <!-- Header Row -->
+    <TextView
+        android:id="@+id/tvModsDialogTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/mods_dialog_title"
+        android:textColor="@color/text_primary"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        app:layout_constraintBottom_toBottomOf="@id/btnCloseMods"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@id/btnCloseMods" />
+
+    <TextView
+        android:id="@+id/tvModsCountBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/bg_pill_emerald"
+        android:fontFamily="monospace"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="3dp"
+        android:text="0 ACTIVE"
+        android:textColor="@color/emerald_primary"
+        android:textSize="10sp"
+        android:textStyle="bold"
+        app:layout_constraintBottom_toBottomOf="@id/tvModsDialogTitle"
+        app:layout_constraintStart_toEndOf="@id/tvModsDialogTitle"
+        app:layout_constraintTop_toTopOf="@id/tvModsDialogTitle" />
+
+    <TextView
+        android:id="@+id/btnCloseMods"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="@drawable/bg_icon_button"
+        android:clickable="true"
+        android:contentDescription="@string/btn_cancel"
+        android:focusable="true"
+        android:gravity="center"
+        android:tag="close_mods_dialog_button"
+        android:text="×"
+        android:textColor="@color/text_secondary"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- Accessible Mods Directory Banner + Copy Path -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/bannerModsPath"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_elevated_box"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/btnCloseMods">
+
+        <TextView
+            android:id="@+id/tvModsPathCaption"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:letterSpacing="0.06"
+            android:text="@string/mods_directory_caption"
+            android:textColor="@color/text_secondary"
+            android:textSize="9sp"
+            android:textStyle="bold"
+            app:layout_constraintEnd_toStartOf="@id/btnCopyModsPath"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <TextView
+            android:id="@+id/tvModsDirectoryPath"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginEnd="8dp"
+            android:ellipsize="start"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:text="Android/data/.../files/.minecraft/mods/"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/btnCopyModsPath"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/tvModsPathCaption" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCopyModsPath"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:insetTop="4dp"
+            android:insetBottom="4dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="10dp"
+            android:stateListAnimator="@null"
+            android:tag="copy_mods_path_button"
+            android:text="@string/btn_copy_path"
+            android:textAllCaps="false"
+            android:textColor="@color/emerald_primary"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/bg_surface"
+            app:cornerRadius="8dp"
+            app:elevation="0dp"
+            app:icon="@drawable/ic_copy"
+            app:iconGravity="textStart"
+            app:iconPadding="4dp"
+            app:iconSize="13dp"
+            app:iconTint="@color/emerald_primary"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:strokeColor="@color/bg_stroke"
+            app:strokeWidth="1dp" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- Primary Top Action Buttons: Browse Online Mods + Import External Mod (.jar) -->
+    <LinearLayout
+        android:id="@+id/layoutModsTopActions"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/bannerModsPath">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnBrowseOnlineMods"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:insetTop="2dp"
+            android:insetBottom="2dp"
+            android:maxLines="1"
+            android:stateListAnimator="@null"
+            android:tag="browse_online_mods_button"
+            android:text="@string/btn_browse_online_mods"
+            android:textAllCaps="false"
+            android:textColor="@color/text_on_emerald"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/emerald_primary"
+            app:cornerRadius="10dp"
+            app:elevation="0dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAddModJar"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="5dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:insetTop="2dp"
+            android:insetBottom="2dp"
+            android:maxLines="1"
+            android:stateListAnimator="@null"
+            android:tag="add_mod_jar_button"
+            android:text="@string/btn_import_external_mod"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/bg_surface_elevated"
+            app:cornerRadius="10dp"
+            app:elevation="0dp"
+            app:strokeColor="@color/bg_stroke"
+            app:strokeWidth="1dp" />
+    </LinearLayout>
+
+    <!-- View Mode Switcher Tabs: Installed Mods vs Online Modrinth Browser -->
+    <LinearLayout
+        android:id="@+id/layoutModViewTabs"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_elevated_box"
+        android:orientation="horizontal"
+        android:padding="4dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/layoutModsTopActions">
+
+        <TextView
+            android:id="@+id/tabInstalledMods"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill_emerald"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:tag="tab_installed_mods"
+            android:text="@string/tab_installed_mods"
+            android:textColor="@color/emerald_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tabOnlineMods"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:tag="tab_online_mods"
+            android:text="@string/tab_online_mods"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Content Stage -->
+    <FrameLayout
+        android:id="@+id/frameModsContent"
+        android:layout_width="0dp"
+        android:layout_height="295dp"
+        android:layout_marginTop="10dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/layoutModViewTabs">
+
+        <!-- Tab 1: Installed Mods (Local + Downloaded) -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/containerInstalledMods"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="visible">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerMods"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:clipToPadding="false"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvModsEmpty"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="12dp"
+                android:background="@drawable/bg_elevated_box"
+                android:gravity="center"
+                android:lineSpacingExtra="4dp"
+                android:padding="18dp"
+                android:text="@string/mods_empty_state"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <!-- Tab 2: Online Modrinth Browser -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/containerOnlineMods"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvOnlineFilterBadge"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_emerald"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="Modrinth • All Popular Mods"
+                android:textColor="@color/emerald_primary"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/rowOnlineSearch"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_elevated_box"
+                android:paddingHorizontal="10dp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvOnlineFilterBadge">
+
+                <ImageView
+                    android:id="@+id/ivOnlineSearchIcon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@string/online_mod_search_hint"
+                    android:src="@drawable/ic_search"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:tint="@color/text_secondary" />
+
+                <EditText
+                    android:id="@+id/etOnlineModSearch"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@android:color/transparent"
+                    android:hint="@string/online_mod_search_hint"
+                    android:imeOptions="actionSearch"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:tag="online_mod_search_input"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_secondary"
+                    android:textSize="12sp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@id/btnClearOnlineSearch"
+                    app:layout_constraintStart_toEndOf="@id/ivOnlineSearchIcon"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+                <TextView
+                    android:id="@+id/btnClearOnlineSearch"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:clickable="true"
+                    android:contentDescription="@string/btn_cancel"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="×"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <ProgressBar
+                android:id="@+id/progressOnlineMods"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="0dp"
+                android:layout_height="3dp"
+                android:layout_marginTop="4dp"
+                android:indeterminate="true"
+                android:indeterminateTint="@color/emerald_primary"
+                android:visibility="gone"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/rowOnlineSearch" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerOnlineMods"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_marginTop="6dp"
+                android:clipToPadding="false"
+                app:layout_constraintBottom_toTopOf="@id/btnLoadMoreOnlineMods"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/progressOnlineMods" />
+
+            <TextView
+                android:id="@+id/tvOnlineEmpty"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="12dp"
+                android:background="@drawable/bg_elevated_box"
+                android:gravity="center"
+                android:lineSpacingExtra="4dp"
+                android:padding="16dp"
+                android:text="@string/online_mods_empty"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="@id/recyclerOnlineMods"
+                app:layout_constraintEnd_toEndOf="@id/recyclerOnlineMods"
+                app:layout_constraintStart_toStartOf="@id/recyclerOnlineMods"
+                app:layout_constraintTop_toTopOf="@id/recyclerOnlineMods" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnLoadMoreOnlineMods"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:insetTop="2dp"
+                android:insetBottom="2dp"
+                android:stateListAnimator="@null"
+                android:tag="load_more_online_mods_button"
+                android:text="@string/btn_load_more_mods"
+                android:textAllCaps="false"
+                android:textColor="@color/emerald_primary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:backgroundTint="@color/bg_surface"
+                app:cornerRadius="8dp"
+                app:elevation="0dp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:strokeColor="@color/bg_stroke"
+                app:strokeWidth="1dp" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+    </FrameLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

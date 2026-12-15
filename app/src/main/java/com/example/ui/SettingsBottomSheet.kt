@@ -32,7 +32,10 @@ object SettingsBottomSheet {
         context: Context,
         lifecycleOwner: LifecycleOwner,
         viewModel: LauncherViewModel,
-        onManualJavaInstallClick: (() -> Unit)? = null
+        onManualJavaInstallClick: (() -> Unit)? = null,
+        onImportVirtualWinArchiveClick: (() -> Unit)? = null,
+        onInstallModloaderClick: (() -> Unit)? = null,
+        onManageModsClick: (() -> Unit)? = null
     ) {
         val dialog = BottomSheetDialog(context)
         val binding = BottomSheetSettingsBinding.inflate(LayoutInflater.from(context))
@@ -47,6 +50,18 @@ object SettingsBottomSheet {
 
         // 0. Ultra-Low End Mode (1GB RAM) Toggle & Bilingual Warning Dialog
         SettingsManager.bindUltraLowEndSection(context, binding, viewModel)
+
+        // 0b. Execution Environment (Native Android vs Virtual Windows Env Mojo Style)
+        SettingsManager.bindExecutionEnvironmentSection(
+            context = context,
+            binding = binding,
+            viewModel = viewModel,
+            scope = lifecycleOwner.lifecycleScope,
+            onImportVirtualEnvClick = {
+                dialog.dismiss()
+                onImportVirtualWinArchiveClick?.invoke()
+            }
+        )
 
         // 1. RAM Allocator (512..2048 MB in 64MB increments -> 0..24)
         binding.seekRamAllocator.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -106,6 +121,18 @@ object SettingsBottomSheet {
         binding.cardManualJavaInstall.setOnClickListener {
             dialog.dismiss()
             onManualJavaInstallClick?.invoke()
+        }
+
+        // 3c & 3d. Modloader Installer & Mod Manager Cards
+        binding.cardInstallModloader.setOnClickListener {
+            dialog.dismiss()
+            onInstallModloaderClick?.invoke()
+        }
+        val activeMods = ModManagerDialog.countActiveMods(context)
+        binding.tvSettingsModsSubtitle.text = "$activeMods active mods in .minecraft/mods/"
+        binding.cardManageMods.setOnClickListener {
+            dialog.dismiss()
+            onManageModsClick?.invoke()
         }
 
         // 4. Garbage Collector Strategy
@@ -220,8 +247,13 @@ object SettingsBottomSheet {
             viewModel.settings.collect { settings ->
                 val runtime = viewModel.resolveRuntimeForSelection()
                 val is32Bit = runtimeManager.is32BitDevice()
+                val baseFlags = LaunchArgumentBuilder.formatArgsPreview(settings, runtime, is32Bit)
                 binding.tvJvmArgsPreview.text =
-                    LaunchArgumentBuilder.formatArgsPreview(settings, runtime, is32Bit)
+                    if (settings.executionBackend == com.example.data.model.ExecutionBackend.VIRTUAL_WINDOWS_MOJO) {
+                        "[WINEPREFIX=virtual_win_env/prefix BOX64_DYNAREC=1] wine javaw.exe $baseFlags"
+                    } else {
+                        baseFlags
+                    }
             }
         }
 

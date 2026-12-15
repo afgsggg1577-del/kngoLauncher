@@ -32,6 +32,8 @@ enum class ErrorCode(val code: String, val defaultTitle: String) {
     ERR_301("ERR-301", "Microsoft OAuth / Xbox / Minecraft Token Failure"),
     ERR_401("ERR-401", "Native Library (System.load / dlopen) or JNI JVM Failure"),
     ERR_402("ERR-402", "OpenGL ES / GL4ES Graphics Context Failure"),
+    ERR_501("ERR-501", "Modloader / Mod Installation Failure"),
+    ERR_601("ERR-601", "Virtual Windows Environment (Wine / Box64) Failure"),
     ERR_999("ERR-999", "Unhandled / General Application Crash")
 }
 

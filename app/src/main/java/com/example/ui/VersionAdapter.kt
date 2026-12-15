@@ -49,18 +49,30 @@ class VersionAdapter(
         fun bind(entry: VersionEntry) {
             val ctx = binding.root.context
             binding.tvVersionId.text = entry.id
-            binding.tvCategoryBadge.text = entry.category.displayLabel.uppercase()
-            binding.tvVersionMeta.text = "Released ${entry.shortReleaseDate}"
+            val modloaderTag = entry.modloaderTag
+            binding.tvCategoryBadge.text = modloaderTag ?: entry.category.displayLabel.uppercase()
+            binding.tvVersionMeta.text = if (modloaderTag != null) {
+                "$modloaderTag Profile • ${entry.shortReleaseDate}"
+            } else {
+                "Released ${entry.shortReleaseDate}"
+            }
 
             val requiredJava = com.example.engine.JavaRuntimeManager.getRequiredJavaVersion(entry.id, null)
             binding.tvRuntimeBadge.text = "JRE $requiredJava"
 
-            val badgeColor = when (entry.category) {
-                VersionCategory.RELEASE -> R.color.emerald_primary
-                VersionCategory.SNAPSHOT -> R.color.amber_snapshot
-                VersionCategory.OLD_BETA, VersionCategory.OLD_ALPHA -> R.color.blue_legacy
-                VersionCategory.ALL -> R.color.text_secondary
+            val badgeColor = when (modloaderTag) {
+                "FABRIC" -> R.color.emerald_primary
+                "FORGE" -> R.color.amber_snapshot
+                else -> when (entry.category) {
+                    VersionCategory.RELEASE -> R.color.emerald_primary
+                    VersionCategory.SNAPSHOT -> R.color.amber_snapshot
+                    VersionCategory.OLD_BETA, VersionCategory.OLD_ALPHA -> R.color.blue_legacy
+                    VersionCategory.ALL -> R.color.text_secondary
+                }
             }
+            binding.tvCategoryBadge.setBackgroundResource(
+                if (modloaderTag == "FABRIC") R.drawable.bg_pill_emerald else R.drawable.bg_pill_neutral
+            )
             binding.tvCategoryBadge.setTextColor(ContextCompat.getColor(ctx, badgeColor))
 
             val isSelected = entry.id == selectedVersionId

@@ -25,7 +25,8 @@ object VersionPickerBottomSheet {
     fun show(
         context: Context,
         lifecycleOwner: LifecycleOwner,
-        viewModel: LauncherViewModel
+        viewModel: LauncherViewModel,
+        onInstallModloaderClick: (() -> Unit)? = null
     ) {
         val dialog = BottomSheetDialog(context)
         val binding = DialogVersionPickerBinding.inflate(LayoutInflater.from(context))
@@ -49,6 +50,10 @@ object VersionPickerBottomSheet {
         binding.btnPickerClose.setOnClickListener { dialog.dismiss() }
         binding.btnPickerRefresh.setOnClickListener { viewModel.loadManifest(forceRefresh = true) }
         binding.btnPickerRetry.setOnClickListener { viewModel.loadManifest(forceRefresh = true) }
+        binding.btnPickerInstallModloader.setOnClickListener {
+            dialog.dismiss()
+            onInstallModloaderClick?.invoke()
+        }
 
         binding.btnPickerAll.setOnClickListener { viewModel.setCategory(VersionCategory.ALL) }
         binding.btnPickerRelease.setOnClickListener { viewModel.setCategory(VersionCategory.RELEASE) }

@@ -120,7 +120,60 @@ object LaunchArgumentBuilder {
         return args
     }
 
+    fun resolveEffectiveDetail(context: Context, detail: VersionDetail): VersionDetail {
+        if (detail.inheritsFrom.isNullOrBlank()) return detail
+        val mcDir = VersionInstaller.resolveMinecraftDir(context)
+        return VersionInstaller.resolveMergedVersionDetail(mcDir, detail)
+    }
+
+    fun buildDetailJvmFlags(
+        detail: VersionDetail,
+        libraryDirPath: String,
+        classpathSeparator: String = File.pathSeparator,
+        nativesDirPath: String = ""
+    ): List<String> {
+        val rawJvm = detail.arguments?.jvm.orEmpty()
+        if (rawJvm.isEmpty()) return emptyList()
+
+        val resolved = mutableListOf<String>()
+        fun substituteJvmToken(token: String): String = token
+            .replace("\${library_directory}", libraryDirPath)
+            .replace("\${classpath_separator}", classpathSeparator)
+            .replace("\${version_name}", detail.id)
+            .replace("\${natives_directory}", nativesDirPath)
+            .replace("\${launcher_name}", "kngoLauncher")
+            .replace("\${launcher_version}", "3.1")
+
+        var skipNextClasspath = false
+        for (item in rawJvm) {
+            val tokens = when (item) {
+                is VersionArgItem.Literal -> listOf(item.value)
+                is VersionArgItem.Conditional -> if (evaluateArgRules(item.rules)) item.values else emptyList()
+            }
+            for (raw in tokens) {
+                if (raw.isBlank()) continue
+                if (skipNextClasspath) {
+                    skipNextClasspath = false
+                    continue
+                }
+                if (raw == "-cp" || raw == "-classpath") {
+                    skipNextClasspath = true
+                    continue
+                }
+                if (raw == "\${classpath}" ||
+                    raw.startsWith("-Djava.library.path=") ||
+                    raw.startsWith("-Dminecraft.launcher.")
+                ) {
+                    continue
+                }
+                resolved.add(substituteJvmToken(raw))
+            }
+        }
+        return resolved
+    }
+
     fun buildClasspath(context: Context, detail: VersionDetail): String {
+        val effective = resolveEffectiveDetail(context, detail)
         val entries = LinkedHashSet<String>()
         val runtimeManager = JavaRuntimeManager(context)
         runtimeManager.findLwjglWrapperJar()?.let { wrapperJar ->
@@ -130,7 +183,7 @@ object LaunchArgumentBuilder {
         val mcDir = VersionInstaller.resolveMinecraftDir(context)
         val libRoot = File(mcDir, "libraries")
 
-        detail.libraries.forEach { lib ->
+        effective.libraries.forEach { lib ->
             if (!VersionInstaller.isLibraryAllowedOnAndroid(lib)) return@forEach
             val relPath = VersionInstaller.resolveLibraryArtifact(lib)?.path ?: return@forEach
             val lower = relPath.lowercase()
@@ -143,7 +196,7 @@ object LaunchArgumentBuilder {
             }
         }
 
-        val clientJar = File(mcDir, "versions/${detail.id}/${detail.id}.jar")
+        val clientJar = VersionInstaller.resolveClientJar(mcDir, effective)
         if (clientJar.exists() && clientJar.length() > 0L) {
             entries.add(clientJar.absolutePath)
         }
@@ -156,12 +209,20 @@ object LaunchArgumentBuilder {
         detail: VersionDetail,
         account: AccountModel
     ): List<String> {
-        val assetIndexId = detail.assetIndex?.id ?: detail.assets ?: "legacy"
+        val effective = if (!detail.inheritsFrom.isNullOrBlank() &&
+            detail.arguments == null &&
+            detail.minecraftArguments == null
+        ) {
+            VersionInstaller.resolveMergedVersionDetail(gameDir, detail)
+        } else {
+            detail
+        }
+        val assetIndexId = effective.assetIndex?.id ?: effective.assets ?: "legacy"
         val userType = if (account.isMicrosoft) "msa" else "legacy"
 
         fun substitutePlaceholders(token: String): String = token
             .replace("\${auth_player_name}", account.username)
-            .replace("\${version_name}", detail.id)
+            .replace("\${version_name}", effective.id)
             .replace("\${game_directory}", gameDir.absolutePath)
             .replace("\${assets_root}", assetsDir.absolutePath)
             .replace("\${game_assets}", assetsDir.absolutePath)
@@ -171,11 +232,11 @@ object LaunchArgumentBuilder {
             .replace("\${auth_xuid}", "0")
             .replace("\${clientid}", "kngolauncher")
             .replace("\${user_type}", userType)
-            .replace("\${version_type}", detail.type)
+            .replace("\${version_type}", effective.type)
             .replace("\${user_properties}", "{}")
 
-        // 1. Modern JSON `arguments.game` (1.13+ through 1.21.x & 26.x)
-        val modernGameArgs = detail.arguments?.game.orEmpty()
+        // 1. Modern JSON `arguments.game` (1.13+ through 1.21.x & 26.x, plus merged Fabric/Forge)
+        val modernGameArgs = effective.arguments?.game.orEmpty()
         if (modernGameArgs.isNotEmpty()) {
             val resolvedArgs = mutableListOf<String>()
             for (item in modernGameArgs) {
@@ -201,8 +262,8 @@ object LaunchArgumentBuilder {
             }
         }
 
-        // 2. Legacy `minecraftArguments` templates (Old Alpha/Beta wrappers, 1.6 – 1.12.2)
-        val legacyTemplate = detail.minecraftArguments
+        // 2. Legacy `minecraftArguments` templates (Old Alpha/Beta wrappers, 1.6 – 1.12.2, legacy Forge)
+        val legacyTemplate = effective.minecraftArguments
         if (!legacyTemplate.isNullOrBlank()) {
             return substitutePlaceholders(legacyTemplate)
                 .split("\\s+".toRegex())
@@ -294,6 +355,8 @@ object LaunchArgumentBuilder {
         val gameDir = mcDir
         val assetsDir = File(mcDir, "assets")
 
+        val effective = resolveEffectiveDetail(context, detail)
+
         runCatching {
             OfflineSkinManager.prepareSkinPackForLaunch(
                 context = context,
@@ -302,20 +365,28 @@ object LaunchArgumentBuilder {
             )
         }
 
+        val baseFlags = buildJvmFlags(
+            settings = settings,
+            runtime = runtime,
+            windowWidth = windowWidth,
+            windowHeight = windowHeight,
+            userHomePath = mcDir.absolutePath,
+            is32Bit = is32Bit,
+            nativesDirPath = nativesDir.absolutePath
+        )
+        val detailFlags = buildDetailJvmFlags(
+            detail = effective,
+            libraryDirPath = File(mcDir, "libraries").absolutePath,
+            classpathSeparator = File.pathSeparator,
+            nativesDirPath = nativesDir.absolutePath
+        )
+
         return LaunchCommandSpec(
             runtime = runtime,
-            jvmFlags = buildJvmFlags(
-                settings = settings,
-                runtime = runtime,
-                windowWidth = windowWidth,
-                windowHeight = windowHeight,
-                userHomePath = mcDir.absolutePath,
-                is32Bit = is32Bit,
-                nativesDirPath = nativesDir.absolutePath
-            ),
-            classpath = buildClasspath(context, detail),
-            mainClass = detail.mainClass,
-            gameArgs = buildGameArguments(gameDir, assetsDir, detail, account),
+            jvmFlags = (baseFlags + detailFlags).distinct(),
+            classpath = buildClasspath(context, effective),
+            mainClass = effective.mainClass,
+            gameArgs = buildGameArguments(gameDir, assetsDir, effective, account),
             environment = buildEnvironmentVariables(
                 settings = settings,
                 runtimeDirPath = runtimeDir.absolutePath,

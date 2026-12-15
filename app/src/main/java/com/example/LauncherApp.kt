@@ -177,6 +177,21 @@ class LauncherApp : Application() {
             }.lowercase()
 
             return when {
+                traceSummary.contains("fabric") ||
+                    traceSummary.contains("forge") ||
+                    traceSummary.contains("modrinth") ||
+                    traceSummary.contains("modloader") ||
+                    traceSummary.contains("install_profile") ||
+                    traceSummary.contains("inheritsfrom") ||
+                    traceSummary.contains(".jar.disabled") ||
+                    traceSummary.contains("err-501") -> ErrorCode.ERR_501
+
+                traceSummary.contains("wine") ||
+                    traceSummary.contains("box64") ||
+                    traceSummary.contains("virtual_win_env") ||
+                    traceSummary.contains("javaw.exe") ||
+                    traceSummary.contains("err-601") -> ErrorCode.ERR_601
+
                 traceSummary.contains("gl4es") ||
                     traceSummary.contains("libgl") ||
                     traceSummary.contains("opengl") ||

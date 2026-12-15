@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">kngoLauncher</string>
     <string name="game_process_label">kngoLauncher Engine</string>
-    <string name="app_version_badge">v3.0</string>
-    <string name="about_title">About kngoLauncher v3.0</string>
+    <string name="app_version_badge">v3.1 BETA</string>
+    <string name="about_title">About kngoLauncher v3.1-beta</string>
 
     <string name="btn_discord">Discord</string>
     <string name="btn_discord_community">Discord Community</string>
@@ -64,6 +64,11 @@
     <string name="manual_java_dialog_footer">Thank you for trying kngoLauncher despite the difficulty of installing Java (:</string>
     <string name="manual_java_btn_download">Download JRE (GitHub)</string>
     <string name="manual_java_btn_select">Select JRE File</string>
+    <string name="exec_env_title">EXECUTION ENVIRONMENT</string>
+    <string name="exec_env_native">Native Android Runtime (Default)</string>
+    <string name="exec_env_virtual_win">Virtual Windows Env (Mojo Style)</string>
+    <string name="btn_prepare_virtual_env">Prepare Virtual Env</string>
+    <string name="btn_import_virtual_env">Import Archive</string>
     <string name="btn_change_offline_skin">Change Offline Skin</string>
     <string name="offline_skin_dialog_title">Offline Skin Changer</string>
     <string name="offline_skin_username_hint">Java username (3–16 chars)</string>
@@ -90,4 +95,37 @@
     <string name="game_reset_controls">Reset HUD</string>
     <string name="game_exit">Exit Game</string>
     <string name="game_toggle_logs">Logs</string>
+
+    <string name="btn_install_modloader">Install Modloader (Fabric / Forge)</string>
+    <string name="modloader_dialog_title">Install Modloader</string>
+    <string name="modloader_tab_fabric">Fabric</string>
+    <string name="modloader_tab_forge">Forge</string>
+    <string name="btn_install_fabric">Install Fabric</string>
+    <string name="btn_install_forge">Install Forge</string>
+    <string name="btn_pick_forge_jar">Pick Local Forge installer.jar</string>
+
+    <string name="btn_manage_mods">Mods</string>
+    <string name="btn_mods_count">Mods (%1$d Active)</string>
+    <string name="mods_dialog_title">Mod Manager</string>
+    <string name="mods_directory_caption">MODS DIRECTORY (ACCESSIBLE IN FILE MANAGER)</string>
+    <string name="btn_copy_path">Copy Path</string>
+    <string name="toast_mods_path_copied">Copied mods path: %1$s</string>
+    <string name="btn_browse_online_mods">Browse Online Mods</string>
+    <string name="btn_import_external_mod">Import External Mod (.jar)</string>
+    <string name="tab_installed_mods">Installed Mods</string>
+    <string name="tab_installed_mods_count">Installed Mods (%1$d)</string>
+    <string name="tab_online_mods">Online (Modrinth)</string>
+    <string name="online_mod_search_hint">Search Modrinth mods (Sodium, JEI, Iris)…</string>
+    <string name="online_mod_icon_desc">Mod icon</string>
+    <string name="btn_install_mod">Install</string>
+    <string name="btn_mod_installed">Installed ✓</string>
+    <string name="btn_load_more_mods">Load More Mods</string>
+    <string name="btn_load_more_mods_count">Load More (%1$d / %2$d)</string>
+    <string name="online_mods_empty">No Modrinth mods found matching this search.</string>
+    <string name="online_mods_error_state">Could not reach Modrinth API:\n%1$s</string>
+    <string name="mods_empty_state">No mods installed in .minecraft/mods/\nTap &quot;Browse Online Mods&quot; or &quot;Import External Mod (.jar)&quot;.</string>
+    <string name="btn_delete_mod_desc">Delete mod file</string>
+    <string name="delete_mod_title">Delete Mod</string>
+    <string name="delete_mod_message">Remove %1$s from .minecraft/mods/?</string>
+    <string name="btn_delete">Delete</string>
 </resources>

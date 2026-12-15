@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import android.os.Debug
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,7 @@ import com.example.LauncherModuleException
 import com.example.data.local.AccountRepository
 import com.example.data.model.AccountModel
 import com.example.data.model.DownloadProgress
+import com.example.data.model.ExecutionBackend
 import com.example.data.model.JvmRuntime
 import com.example.data.model.LauncherSettings
 import com.example.data.model.VersionCategory
@@ -24,6 +26,8 @@ import com.example.engine.AssetDownloader
 import com.example.engine.JavaRuntimeManager
 import com.example.engine.PojavComponentFetcher
 import com.example.engine.VersionInstaller
+import com.example.engine.VirtualWinEnvManager
+import com.example.engine.VirtualWinEnvStatus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -135,6 +139,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun ensureComponentsOnFirstLaunch(
         onError: (ErrorCode, String, Throwable?) -> Unit = { _, _, _ -> }
     ) {
+        if (_settings.value.executionBackend == ExecutionBackend.VIRTUAL_WINDOWS_MOJO) return
         if (prefs.hasAttemptedV3ComponentBootstrap()) return
         val defaultRuntime = if (componentFetcher.is32BitDevice()) JvmRuntime.JAVA_8 else JvmRuntime.JAVA_21
         if (componentFetcher.hasAllCoreComponents(defaultRuntime)) {
@@ -181,6 +186,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     errorCode = ErrorCode.ERR_101,
                     throwable = err
                 )
+            }
+        }
+    }
+
+    fun refreshLocalVersionsAndSelect(targetVersionId: String? = null) {
+        viewModelScope.launch {
+            runCatching {
+                repository.fetchVersionManifest(forceRefresh = false)
+            }.onSuccess { manifest ->
+                cachedVersions = manifest.versions
+                latestRelease = manifest.latest.release
+                latestSnapshot = manifest.latest.snapshot
+                applyFilter()
+                if (!targetVersionId.isNullOrBlank()) {
+                    cachedVersions.firstOrNull { it.id == targetVersionId }?.let { entry ->
+                        selectVersion(entry)
+                    }
+                }
             }
         }
     }
@@ -264,7 +287,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val installResult = versionInstaller.installVersion(
                 entry = entry,
                 assetObjectLimit = 0,
-                runtimeOverride = _settings.value.javaRuntimeOverride
+                runtimeOverride = _settings.value.javaRuntimeOverride,
+                executionBackend = _settings.value.executionBackend
             )
             installResult.onSuccess { pkg ->
                 _selectedDetail.value = pkg.detail
@@ -284,6 +308,38 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     err
                 )
             }
+        }
+    }
+
+    fun importVirtualWinArchive(
+        uri: Uri,
+        onComplete: (Result<VirtualWinEnvStatus>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val envManager = VirtualWinEnvManager(app)
+            val result = envManager.importFromUri(uri) { progressState ->
+                assetDownloader.publishStatus(progressState)
+            }
+            result.onSuccess { status ->
+                assetDownloader.publishStatus(
+                    DownloadProgress(
+                        isDownloading = false,
+                        completedFiles = 1,
+                        totalFiles = 1,
+                        downloadedBytes = 1L,
+                        totalBytes = 1L,
+                        statusMessage = status.summaryLabel
+                    )
+                )
+            }.onFailure { err ->
+                assetDownloader.publishStatus(
+                    DownloadProgress(
+                        isDownloading = false,
+                        statusMessage = "[ERR-601] ${err.message?.lineSequence()?.firstOrNull().orEmpty()}"
+                    )
+                )
+            }
+            onComplete(result)
         }
     }
 

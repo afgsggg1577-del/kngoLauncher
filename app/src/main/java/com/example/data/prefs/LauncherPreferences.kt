@@ -2,6 +2,7 @@ package com.example.data.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.data.model.ExecutionBackend
 import com.example.data.model.GcPreset
 import com.example.data.model.JvmRuntime
 import com.example.data.model.LauncherSettings
@@ -41,6 +42,9 @@ class LauncherPreferences(context: Context) {
         val javaOverride = javaOverrideName?.let { name ->
             runCatching { JvmRuntime.valueOf(name) }.getOrNull()
         }
+        val executionBackend = ExecutionBackend.fromPrefValue(
+            prefs.getString(KEY_EXECUTION_BACKEND, ExecutionBackend.NATIVE_ANDROID.prefValue)
+        )
         return LauncherSettings(
             allocatedRamMb = ramMb,
             gcPreset = gcPreset,
@@ -51,7 +55,8 @@ class LauncherPreferences(context: Context) {
             controlScale = prefs.getFloat(KEY_CONTROL_SCALE, 1.0f),
             resolutionScale = prefs.getFloat(KEY_RESOLUTION_SCALE, 1.0f).coerceIn(0.50f, 1.0f),
             javaRuntimeOverride = javaOverride,
-            isUltraLowEndModeEnabled = prefs.getBoolean(KEY_ULTRA_LOW_END_MODE, false)
+            isUltraLowEndModeEnabled = prefs.getBoolean(KEY_ULTRA_LOW_END_MODE, false),
+            executionBackend = executionBackend
         )
     }
 
@@ -67,6 +72,7 @@ class LauncherPreferences(context: Context) {
             .putFloat(KEY_RESOLUTION_SCALE, settings.resolutionScale.coerceIn(0.50f, 1.0f))
             .putString(KEY_JAVA_OVERRIDE, settings.javaRuntimeOverride?.name)
             .putBoolean(KEY_ULTRA_LOW_END_MODE, settings.isUltraLowEndModeEnabled)
+            .putString(KEY_EXECUTION_BACKEND, settings.executionBackend.prefValue)
             .apply()
     }
 
@@ -153,6 +159,7 @@ class LauncherPreferences(context: Context) {
         private const val KEY_V3_COMPONENT_BOOTSTRAP = "v3_component_bootstrap_attempted"
         private const val KEY_MAIN_ORIENTATION_LANDSCAPE = "main_orientation_landscape"
         const val KEY_MENU_ORIENTATION = "menu_orientation"
+        const val KEY_EXECUTION_BACKEND = "execution_backend"
         const val ORIENTATION_PORTRAIT = "portrait"
         const val ORIENTATION_LANDSCAPE = "landscape"
         const val DEFAULT_RESTORE_RAM_MB = 1024

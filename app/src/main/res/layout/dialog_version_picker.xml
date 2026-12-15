@@ -162,16 +162,36 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/scrollPickerCategories" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnPickerInstallModloader"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_marginTop="10dp"
+        android:stateListAnimator="@null"
+        android:tag="picker_install_modloader_button"
+        android:text="@string/btn_install_modloader"
+        android:textColor="@color/emerald_primary"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        app:backgroundTint="@color/emerald_tint"
+        app:cornerRadius="10dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/etPickerSearch"
+        app:strokeColor="@color/emerald_stroke"
+        app:strokeWidth="1dp" />
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerPickerVersions"
         android:layout_width="0dp"
-        android:layout_height="340dp"
+        android:layout_height="320dp"
         android:layout_marginTop="10dp"
         android:clipToPadding="false"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/etPickerSearch" />
+        app:layout_constraintTop_toBottomOf="@id/btnPickerInstallModloader" />
 
     <ProgressBar
         android:id="@+id/progressPickerManifest"

@@ -102,6 +102,172 @@
                 app:thumbTint="@color/emerald_primary" />
         </androidx.constraintlayout.widget.ConstraintLayout>
 
+        <!-- 0b. Execution Environment Card (Native Android vs Virtual Windows Env Mojo Style) -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardExecutionEnvironment"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card_surface"
+            android:padding="14dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardUltraLowEndMode">
+
+            <TextView
+                android:id="@+id/tvExecutionEnvHeader"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.06"
+                android:text="@string/exec_env_title"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toStartOf="@id/tvVirtualEnvBadge"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvVirtualEnvBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_neutral"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="NATIVE"
+                android:textColor="@color/text_secondary"
+                android:textSize="9sp"
+                android:textStyle="bold"
+                app:layout_constraintBaseline_toBaselineOf="@id/tvExecutionEnvHeader"
+                app:layout_constraintEnd_toEndOf="parent" />
+
+            <RadioGroup
+                android:id="@+id/rgExecutionBackend"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvExecutionEnvHeader">
+
+                <RadioButton
+                    android:id="@+id/rbBackendNative"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/exec_env_native"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+
+                <RadioButton
+                    android:id="@+id/rbBackendVirtualWin"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/exec_env_virtual_win"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/emerald_primary" />
+            </RadioGroup>
+
+            <TextView
+                android:id="@+id/tvExecutionBackendDesc"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Direct JNI execution via libjvm.so + GL4ES (best for 1GB–2GB RAM devices)"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/rgExecutionBackend" />
+
+            <TextView
+                android:id="@+id/tvVirtualEnvStatus"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:text="Virtual Win Env: Not Installed"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvExecutionBackendDesc" />
+
+            <LinearLayout
+                android:id="@+id/layoutVirtualEnvActions"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvVirtualEnvStatus">
+
+                <TextView
+                    android:id="@+id/btnPrepareVirtualEnv"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_pill_emerald"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    android:gravity="center"
+                    android:paddingHorizontal="10dp"
+                    android:text="@string/btn_prepare_virtual_env"
+                    android:textColor="@color/emerald_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnImportVirtualEnv"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_chip_outline"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    android:gravity="center"
+                    android:paddingHorizontal="12dp"
+                    android:text="@string/btn_import_virtual_env"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ProgressBar
+                android:id="@+id/progressVirtualEnv"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="0dp"
+                android:layout_height="6dp"
+                android:layout_marginTop="10dp"
+                android:max="100"
+                android:progress="0"
+                android:progressBackgroundTint="@color/bg_stroke"
+                android:progressTint="@color/emerald_primary"
+                android:visibility="gone"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/layoutVirtualEnvActions" />
+
+            <TextView
+                android:id="@+id/tvVirtualEnvProgress"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/emerald_primary"
+                android:textSize="10sp"
+                android:visibility="gone"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/progressVirtualEnv" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
         <!-- 1. JVM RAM Allocation Card -->
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/cardRamAllocator"
@@ -112,7 +278,7 @@
             android:padding="14dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/cardUltraLowEndMode">
+            app:layout_constraintTop_toBottomOf="@id/cardExecutionEnvironment">
 
             <TextView
                 android:id="@+id/tvRamTitle"
@@ -355,6 +521,126 @@
                 app:layout_constraintTop_toTopOf="parent" />
         </androidx.constraintlayout.widget.ConstraintLayout>
 
+        <!-- 3c. Install Modloader (Fabric / Forge) Card -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardInstallModloader"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card_surface"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:minHeight="48dp"
+            android:padding="14dp"
+            android:tag="settings_install_modloader_card"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardManualJavaInstall">
+
+            <TextView
+                android:id="@+id/tvInstallModloaderTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="@string/btn_install_modloader"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toStartOf="@id/tvInstallModloaderBadge"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvInstallModloaderSubtitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:fontFamily="monospace"
+                android:text="Fabric Meta API &amp; Forge installer.jar"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                app:layout_constraintEnd_toStartOf="@id/tvInstallModloaderBadge"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvInstallModloaderTitle" />
+
+            <TextView
+                android:id="@+id/tvInstallModloaderBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_emerald"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5dp"
+                android:text="INSTALL"
+                android:textColor="@color/emerald_primary"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <!-- 3d. Manage Mods (.jar) Card -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cardManageMods"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card_surface"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:minHeight="48dp"
+            android:padding="14dp"
+            android:tag="settings_manage_mods_card"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/cardInstallModloader">
+
+            <TextView
+                android:id="@+id/tvManageModsTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:text="@string/btn_manage_mods"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:layout_constraintEnd_toStartOf="@id/tvManageModsBadge"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <TextView
+                android:id="@+id/tvSettingsModsSubtitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:layout_marginEnd="10dp"
+                android:fontFamily="monospace"
+                android:text="0 active mods in .minecraft/mods/"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                app:layout_constraintEnd_toStartOf="@id/tvManageModsBadge"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/tvManageModsTitle" />
+
+            <TextView
+                android:id="@+id/tvManageModsBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_emerald"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5dp"
+                android:text="MODS"
+                android:textColor="@color/emerald_primary"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
         <!-- 4. Garbage Collector Tuning Card -->
         <LinearLayout
             android:id="@+id/cardGcPreset"
@@ -366,7 +652,7 @@
             android:padding="14dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/cardManualJavaInstall">
+            app:layout_constraintTop_toBottomOf="@id/cardManageMods">
 
             <TextView
                 android:layout_width="wrap_content"

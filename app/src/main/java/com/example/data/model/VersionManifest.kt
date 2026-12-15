@@ -40,13 +40,25 @@ data class VersionEntry(
     val time: String,
     val releaseTime: String,
     val sha1: String? = null,
-    val complianceLevel: Int? = null
+    val complianceLevel: Int? = null,
+    val modloader: String? = null
 ) {
     val category: VersionCategory
         get() = VersionCategory.fromApiType(type)
 
     val shortReleaseDate: String
         get() = releaseTime.substringBefore('T')
+
+    val modloaderTag: String?
+        get() = when {
+            !modloader.isNullOrBlank() -> modloader.uppercase()
+            type.equals("fabric", ignoreCase = true) ||
+                id.contains("fabric-loader", ignoreCase = true) -> "FABRIC"
+            type.equals("forge", ignoreCase = true) ||
+                id.contains("-forge-", ignoreCase = true) ||
+                id.startsWith("forge-", ignoreCase = true) -> "FORGE"
+            else -> null
+        }
 }
 
 sealed class VersionArgItem {
@@ -193,6 +205,7 @@ data class VersionArguments(
 data class VersionDetail(
     val id: String,
     val type: String = "release",
+    val inheritsFrom: String? = null,
     val mainClass: String = "net.minecraft.client.main.Main",
     val assets: String? = null,
     val assetIndex: AssetIndexInfo? = null,

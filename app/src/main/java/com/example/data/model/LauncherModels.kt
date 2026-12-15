@@ -46,6 +46,32 @@ enum class RendererBackend(
     ZINK("Zink (Mesa Vulkan)", "libzink_dri.so", "3")
 }
 
+enum class ExecutionBackend(
+    val prefValue: String,
+    val label: String,
+    val shortDescription: String
+) {
+    NATIVE_ANDROID(
+        prefValue = "native_android",
+        label = "Native Android Runtime (Default)",
+        shortDescription = "Direct JNI execution via libjvm.so + GL4ES (best for 1GB–2GB RAM devices)"
+    ),
+    VIRTUAL_WINDOWS_MOJO(
+        prefValue = "virtual_windows_mojo",
+        label = "Virtual Windows Env (Mojo Style)",
+        shortDescription = "Lightweight headless Wine + Box64 running Windows OpenJDK (javaw.exe)"
+    );
+
+    companion object {
+        fun fromPrefValue(raw: String?): ExecutionBackend {
+            if (raw.isNullOrBlank()) return NATIVE_ANDROID
+            return entries.firstOrNull {
+                it.prefValue.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: NATIVE_ANDROID
+        }
+    }
+}
+
 data class LauncherSettings(
     val allocatedRamMb: Int,
     val gcPreset: GcPreset,
@@ -56,7 +82,8 @@ data class LauncherSettings(
     val controlScale: Float,
     val resolutionScale: Float = 1.0f,
     val javaRuntimeOverride: JvmRuntime? = null,
-    val isUltraLowEndModeEnabled: Boolean = false
+    val isUltraLowEndModeEnabled: Boolean = false,
+    val executionBackend: ExecutionBackend = ExecutionBackend.NATIVE_ANDROID
 ) : Serializable
 
 data class DownloadProgress(

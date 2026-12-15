@@ -24,6 +24,31 @@
 -keep class com.example.engine.GitHubAssetDto* { *; }
 -keep class com.example.ui.game.SavedTouchButtonsJson* { *; }
 -keep class com.example.ui.game.SavedTouchButtonItem* { *; }
+-keep class com.example.engine.RuntimeUrls { *; }
+-keep class com.example.engine.VirtualWinPackageSpec { *; }
+-keep class com.example.engine.VirtualWinEnvStatus { *; }
+-keep class com.example.engine.VirtualWinEnvManager { *; }
+-keep class com.example.engine.VirtualWinCommandSpec { *; }
+-keep class com.example.engine.VirtualWinLauncher { *; }
+-keep class com.example.engine.FabricInstaller { *; }
+-keep class com.example.engine.FabricGameVersion { *; }
+-keep class com.example.engine.FabricLoaderBuild { *; }
+-keep class com.example.engine.FabricInstallResult { *; }
+-keep class com.example.engine.ForgeInstaller { *; }
+-keep class com.example.engine.ForgePromotionBuild { *; }
+-keep class com.example.engine.ForgeInstallResult { *; }
+-keep class com.example.ui.ModManagerDialog { *; }
+-keep class com.example.ui.ModFileItem { *; }
+-keep class com.example.ui.ModloaderInstallerDialog { *; }
+-keep class com.example.engine.ModrinthBrowser { *; }
+-keep class com.example.engine.ModrinthSearchResponseDto* { *; }
+-keep class com.example.engine.ModrinthHitDto* { *; }
+-keep class com.example.engine.ModrinthProjectVersionDto* { *; }
+-keep class com.example.engine.ModrinthVersionFileDto* { *; }
+-keep class com.example.engine.ModrinthFileHashesDto* { *; }
+-keep class com.example.engine.ModrinthModItem { *; }
+-keep class com.example.engine.ModrinthSearchPage { *; }
+-keep class com.example.engine.ModrinthInstallResult { *; }
 
 -keep @com.squareup.moshi.JsonClass class * { *; }
 -keepclassmembers class * {

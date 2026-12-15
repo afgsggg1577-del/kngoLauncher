@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rowOnlineModRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="8dp"
+    android:background="@drawable/bg_elevated_box"
+    android:minHeight="76dp"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="10dp">
+
+    <ImageView
+        android:id="@+id/ivOnlineModIcon"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:background="@drawable/bg_card_surface"
+        android:contentDescription="@string/online_mod_icon_desc"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_mod_cube"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:tint="@color/emerald_primary" />
+
+    <TextView
+        android:id="@+id/tvOnlineModTitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="8dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        app:layout_constraintEnd_toStartOf="@id/btnInstallOnlineMod"
+        app:layout_constraintStart_toEndOf="@id/ivOnlineModIcon"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <TextView
+        android:id="@+id/tvOnlineModMeta"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="8dp"
+        android:ellipsize="end"
+        android:fontFamily="monospace"
+        android:maxLines="1"
+        android:textColor="@color/emerald_primary"
+        android:textSize="10sp"
+        app:layout_constraintEnd_toStartOf="@id/btnInstallOnlineMod"
+        app:layout_constraintStart_toEndOf="@id/ivOnlineModIcon"
+        app:layout_constraintTop_toBottomOf="@id/tvOnlineModTitle" />
+
+    <TextView
+        android:id="@+id/tvOnlineModDescription"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="8dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textColor="@color/text_secondary"
+        android:textSize="11sp"
+        app:layout_constraintEnd_toStartOf="@id/btnInstallOnlineMod"
+        app:layout_constraintStart_toEndOf="@id/ivOnlineModIcon"
+        app:layout_constraintTop_toBottomOf="@id/tvOnlineModMeta" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnInstallOnlineMod"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:insetTop="4dp"
+        android:insetBottom="4dp"
+        android:minWidth="86dp"
+        android:paddingHorizontal="12dp"
+        android:stateListAnimator="@null"
+        android:tag="install_online_mod_button"
+        android:text="@string/btn_install_mod"
+        android:textAllCaps="false"
+        android:textColor="@color/text_on_emerald"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        app:backgroundTint="@color/emerald_primary"
+        app:cornerRadius="8dp"
+        app:elevation="0dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <ProgressBar
+        android:id="@+id/progressOnlineModDownload"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="0dp"
+        android:layout_height="4dp"
+        android:layout_marginTop="8dp"
+        android:max="100"
+        android:progressBackgroundTint="@color/bg_stroke"
+        android:progressTint="@color/emerald_primary"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tvOnlineModDescription" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>

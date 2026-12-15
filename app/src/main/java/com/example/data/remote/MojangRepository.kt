@@ -48,42 +48,52 @@ class MojangRepository(
     fun assetsIndexesDir(): File =
         File(minecraftDir(), "assets/indexes").apply { mkdirs() }
 
-    fun isVersionInstalled(versionId: String): Boolean {
-        val dir = File(minecraftDir(), "versions/$versionId")
-        val jar = File(dir, "$versionId.jar")
-        val json = File(dir, "$versionId.json")
-        return jar.exists() && jar.length() > 0L && json.exists()
-    }
+    fun isVersionInstalled(versionId: String): Boolean =
+        VersionInstaller.isVersionInstalled(minecraftDir(), versionId)
+
+    fun scanInstalledModloaderProfiles(): List<VersionEntry> =
+        Companion.scanInstalledModloaderProfiles(minecraftDir(), detailAdapter)
 
     suspend fun fetchVersionManifest(forceRefresh: Boolean = false): VersionManifestResponse =
         withContext(Dispatchers.IO) {
-            if (!forceRefresh && manifestCacheFile.exists()) {
-                val ageMs = System.currentTimeMillis() - manifestCacheFile.lastModified()
-                if (ageMs < MANIFEST_CACHE_TTL_MS) {
-                    readCachedManifest()?.let { return@withContext it }
+            val baseManifest = run {
+                if (!forceRefresh && manifestCacheFile.exists()) {
+                    val ageMs = System.currentTimeMillis() - manifestCacheFile.lastModified()
+                    if (ageMs < MANIFEST_CACHE_TTL_MS) {
+                        readCachedManifest()?.let { return@run it }
+                    }
+                }
+
+                val request = Request.Builder()
+                    .url(VERSION_MANIFEST_URL)
+                    .header("Accept", "application/json")
+                    .build()
+
+                try {
+                    httpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            throw IOException("Mojang manifest HTTP ${response.code}")
+                        }
+                        val body = response.body?.string()
+                            ?: throw IOException("Empty Mojang manifest body")
+                        val parsed = manifestAdapter.fromJson(body)
+                            ?: throw IOException("Failed to parse version_manifest_v2.json")
+                        manifestCacheFile.parentFile?.mkdirs()
+                        manifestCacheFile.writeText(body)
+                        parsed
+                    }
+                } catch (e: Exception) {
+                    readCachedManifest() ?: throw e
                 }
             }
 
-            val request = Request.Builder()
-                .url(VERSION_MANIFEST_URL)
-                .header("Accept", "application/json")
-                .build()
-
-            try {
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("Mojang manifest HTTP ${response.code}")
-                    }
-                    val body = response.body?.string()
-                        ?: throw IOException("Empty Mojang manifest body")
-                    val parsed = manifestAdapter.fromJson(body)
-                        ?: throw IOException("Failed to parse version_manifest_v2.json")
-                    manifestCacheFile.parentFile?.mkdirs()
-                    manifestCacheFile.writeText(body)
-                    parsed
-                }
-            } catch (e: Exception) {
-                readCachedManifest() ?: throw e
+            val customProfiles = scanInstalledModloaderProfiles()
+            if (customProfiles.isEmpty()) {
+                baseManifest
+            } else {
+                val customIds = customProfiles.map { it.id }.toSet()
+                val combined = customProfiles + baseManifest.versions.filterNot { it.id in customIds }
+                baseManifest.copy(versions = combined)
             }
         }
 
@@ -113,7 +123,18 @@ class MojangRepository(
             if (localJson.exists() && localJson.length() > 0L) {
                 runCatching { detailAdapter.fromJson(localJson.readText()) }
                     .getOrNull()
-                    ?.let { return@withContext it }
+                    ?.let { raw ->
+                        return@withContext VersionInstaller.resolveMergedVersionDetail(minecraftDir(), raw)
+                    }
+            }
+
+            if (entry.url.startsWith("file:", ignoreCase = true)) {
+                val file = runCatching { File(java.net.URI(entry.url)) }.getOrNull()
+                if (file != null && file.exists()) {
+                    val raw = detailAdapter.fromJson(file.readText())
+                        ?: throw IOException("Invalid local version JSON for ${entry.id}")
+                    return@withContext VersionInstaller.resolveMergedVersionDetail(minecraftDir(), raw)
+                }
             }
 
             val request = Request.Builder().url(entry.url).build()
@@ -127,7 +148,7 @@ class MojangRepository(
                     ?: throw IOException("Invalid version JSON for ${entry.id}")
                 localJson.parentFile?.mkdirs()
                 localJson.writeText(body)
-                parsed
+                VersionInstaller.resolveMergedVersionDetail(minecraftDir(), parsed)
             }
         }
 
@@ -149,5 +170,52 @@ class MojangRepository(
         const val VERSION_MANIFEST_URL =
             "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
         private const val MANIFEST_CACHE_TTL_MS = 1000L * 60L * 15L // 15 minutes
+
+        private val sharedDetailAdapter by lazy {
+            Moshi.Builder()
+                .add(VersionArgItemAdapter())
+                .build()
+                .adapter(VersionDetail::class.java)
+        }
+
+        fun scanInstalledModloaderProfiles(
+            mcDir: File,
+            adapter: com.squareup.moshi.JsonAdapter<VersionDetail> = sharedDetailAdapter
+        ): List<VersionEntry> {
+            val versionsDir = File(mcDir, "versions")
+            if (!versionsDir.exists() || !versionsDir.isDirectory) return emptyList()
+            val found = mutableListOf<VersionEntry>()
+            versionsDir.listFiles()?.forEach { dir ->
+                if (!dir.isDirectory) return@forEach
+                val jsonFile = File(dir, "${dir.name}.json")
+                if (!jsonFile.exists() || jsonFile.length() == 0L) return@forEach
+                val detail = runCatching { adapter.fromJson(jsonFile.readText()) }.getOrNull()
+                    ?: return@forEach
+                val isFabric = detail.id.contains("fabric-loader", ignoreCase = true) ||
+                    detail.mainClass.contains("fabricmc", ignoreCase = true)
+                val isForge = detail.id.contains("forge", ignoreCase = true) ||
+                    detail.mainClass.contains("minecraftforge", ignoreCase = true) ||
+                    detail.mainClass.contains("cpw.mods", ignoreCase = true)
+                if (isFabric || isForge || !detail.inheritsFrom.isNullOrBlank()) {
+                    val modloader = when {
+                        isFabric -> "FABRIC"
+                        isForge -> "FORGE"
+                        else -> null
+                    }
+                    val timeStr = detail.releaseTime ?: "2026-01-01T00:00:00+00:00"
+                    found.add(
+                        VersionEntry(
+                            id = detail.id,
+                            type = detail.type.ifBlank { "release" },
+                            url = jsonFile.toURI().toString(),
+                            time = timeStr,
+                            releaseTime = timeStr,
+                            modloader = modloader
+                        )
+                    )
+                }
+            }
+            return found.sortedByDescending { it.releaseTime }
+        }
     }
 }

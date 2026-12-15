@@ -28,6 +28,7 @@ import com.example.ErrorCode
 import com.example.ErrorDialogManager
 import com.example.R
 import com.example.data.model.AccountModel
+import com.example.data.model.ExecutionBackend
 import com.example.data.model.JvmRuntime
 import com.example.data.model.VersionDetail
 import com.example.data.prefs.LauncherPreferences
@@ -40,6 +41,7 @@ import com.example.engine.OfflineSkinManager
 import com.example.engine.PotatoModeManager
 import com.example.engine.RuntimePreFlightResult
 import com.example.engine.VersionInstaller
+import com.example.engine.VirtualWinEnvManager
 import com.example.ui.game.GameActivity
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -78,6 +80,88 @@ class MainActivity : AppCompatActivity() {
                 ?: viewModel.prefs.getSelectedVersionId()
             OfflineSkinManager.handlePickedSkinUri(this, uri, selectedVer) { skinPath ->
                 viewModel.updateOfflineSkinMetadata(skinPath)
+            }
+        }
+    }
+
+    private val virtualWinEnvPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importVirtualWinArchive(uri) { result ->
+                result.onSuccess { status ->
+                    Toast.makeText(
+                        this,
+                        "Virtual Windows Env ready (${status.abiFolder})",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    updateGameInstanceCard()
+                }.onFailure { err ->
+                    ErrorDialogManager.showError(
+                        context = this,
+                        errorCode = ErrorCode.ERR_601,
+                        title = ErrorCode.ERR_601.defaultTitle,
+                        throwableOrMessage = err
+                    )
+                }
+            }
+        }
+    }
+
+    private val modJarPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNullOrEmpty()) return@registerForActivityResult
+        ModManagerDialog.importModsFromUris(this, uris)
+            .onSuccess { imported ->
+                Toast.makeText(
+                    this,
+                    "Added ${imported.size} mod(s) to .minecraft/mods/",
+                    Toast.LENGTH_SHORT
+                ).show()
+                ModManagerDialog.notifyModsImported()
+                updateGameInstanceCard()
+            }
+            .onFailure { err ->
+                ErrorDialogManager.showError(
+                    context = this,
+                    errorCode = ErrorCode.ERR_501,
+                    title = ErrorCode.ERR_501.defaultTitle,
+                    throwableOrMessage = err
+                )
+            }
+    }
+
+    private val forgeInstallerPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            Toast.makeText(
+                this@MainActivity,
+                "Installing Forge from selected JAR...",
+                Toast.LENGTH_SHORT
+            ).show()
+            val httpClient = (application as com.example.LauncherApp).okHttpClient
+            com.example.engine.ForgeInstaller.installFromUri(
+                context = this@MainActivity,
+                uri = uri,
+                httpClient = httpClient
+            ).onSuccess { result ->
+                Toast.makeText(
+                    this@MainActivity,
+                    "Installed ${result.profileId} (${result.installPathUsed})",
+                    Toast.LENGTH_LONG
+                ).show()
+                viewModel.refreshLocalVersionsAndSelect(result.profileId)
+                updateGameInstanceCard()
+            }.onFailure { err ->
+                ErrorDialogManager.showError(
+                    context = this@MainActivity,
+                    errorCode = ErrorCode.ERR_501,
+                    title = ErrorCode.ERR_501.defaultTitle,
+                    throwableOrMessage = err
+                )
             }
         }
     }
@@ -171,7 +255,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupHeaderAndDrawer() {
-        binding.tvAppVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+        binding.tvAppVersionBadge.text = getString(R.string.app_version_badge)
         binding.tvDrawerInstalledLabel.text = "Installed: v${BuildConfig.VERSION_NAME}"
 
         binding.btnOpenSettings.setOnClickListener {
@@ -258,7 +342,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupGameInstanceCard() {
         binding.rowVersionSelector.setOnClickListener {
-            VersionPickerBottomSheet.show(this, this, viewModel)
+            VersionPickerBottomSheet.show(
+                context = this,
+                lifecycleOwner = this,
+                viewModel = viewModel,
+                onInstallModloaderClick = { openModloaderInstallerDialog() }
+            )
         }
         binding.btnChangeAccount.setOnClickListener {
             AccountsBottomSheet.show(this, this, viewModel) {
@@ -270,6 +359,9 @@ class MainActivity : AppCompatActivity() {
         }
         binding.chipPotatoStatus.setOnClickListener {
             openSettingsSheet()
+        }
+        binding.btnManageMods.setOnClickListener {
+            openModManagerDialog()
         }
     }
 
@@ -335,12 +427,75 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun openSettingsSheet() {
-        SettingsBottomSheet.show(this, this, viewModel) {
-            ManualJavaInstaller.showInstallDialog(this) {
-                manualJrePickerLauncher.launch(arrayOf("*/*"))
+    private fun openModloaderInstallerDialog() {
+        val currentVersion = viewModel.selectedVersion.value
+        val baseHint = currentVersion?.takeIf { it.modloaderTag == null }?.id
+        ModloaderInstallerDialog.show(
+            activity = this,
+            initialGameVersion = baseHint,
+            onPickLocalForgeJar = {
+                forgeInstallerPickerLauncher.launch(arrayOf("application/java-archive", "*/*"))
+            },
+            onModloaderInstalled = { profileId ->
+                viewModel.refreshLocalVersionsAndSelect(profileId)
+                updateGameInstanceCard()
             }
+        )
+    }
+
+    private fun resolveActiveModContext(): Pair<String?, String?> {
+        val entry = viewModel.selectedVersion.value
+        val detail = viewModel.selectedDetail.value
+        if (entry == null) return null to null
+        val loader = when (entry.modloaderTag) {
+            "FABRIC" -> "fabric"
+            "FORGE" -> "forge"
+            else -> null
         }
+        val baseMc = detail?.inheritsFrom?.trim()?.takeIf { it.isNotBlank() }
+            ?: when (loader) {
+                "fabric" -> entry.id.removePrefix("fabric-loader-").substringAfter('-', entry.id)
+                "forge" -> entry.id.substringBefore("-forge-")
+                else -> entry.id
+            }
+        return baseMc to loader
+    }
+
+    private fun openModManagerDialog() {
+        val (mcVersion, loader) = resolveActiveModContext()
+        ModManagerDialog.show(
+            context = this,
+            selectedMcVersion = mcVersion,
+            selectedLoader = loader,
+            onAddModJarClick = {
+                modJarPickerLauncher.launch(arrayOf("*/*"))
+            },
+            onModsChanged = {
+                updateGameInstanceCard()
+            }
+        )
+    }
+
+    private fun openSettingsSheet() {
+        SettingsBottomSheet.show(
+            context = this,
+            lifecycleOwner = this,
+            viewModel = viewModel,
+            onManualJavaInstallClick = {
+                ManualJavaInstaller.showInstallDialog(this) {
+                    manualJrePickerLauncher.launch(arrayOf("*/*"))
+                }
+            },
+            onImportVirtualWinArchiveClick = {
+                virtualWinEnvPickerLauncher.launch(arrayOf("*/*"))
+            },
+            onInstallModloaderClick = {
+                openModloaderInstallerDialog()
+            },
+            onManageModsClick = {
+                openModManagerDialog()
+            }
+        )
     }
 
     private fun openExternalUrlSafely(url: String) {
@@ -588,16 +743,24 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        val activeMods = ModManagerDialog.countActiveMods(this)
+        binding.btnManageMods.text = getString(R.string.btn_mods_count, activeMods)
+
+        val isVirtualWin = settings.executionBackend == ExecutionBackend.VIRTUAL_WINDOWS_MOJO
+        val loaderTag = entry?.modloaderTag ?: "Vanilla"
         val requiredJava = if (entry != null) {
             settings.javaRuntimeOverride?.majorVersion
                 ?: JavaRuntimeManager.getRequiredJavaVersion(entry.id, detail?.javaVersion?.majorVersion)
         } else {
             settings.javaRuntimeOverride?.majorVersion ?: 21
         }
-        binding.tvSelectedRuntimeBadge.text = if (settings.javaRuntimeOverride != null) {
-            "JRE $requiredJava • Vanilla (Locked)"
-        } else {
-            "JRE $requiredJava • Vanilla"
+        binding.tvSelectedRuntimeBadge.text = when {
+            isVirtualWin -> {
+                val abi = com.example.engine.RuntimeUrls.normalizeAbiFolder()
+                if (abi == "arm64-v8a") "Wine + Box64 • $loaderTag" else "Wine ($abi) • $loaderTag"
+            }
+            settings.javaRuntimeOverride != null -> "JRE $requiredJava • $loaderTag (Locked)"
+            else -> "JRE $requiredJava • $loaderTag"
         }
 
         if (entry == null) {
@@ -606,14 +769,26 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        binding.tvSelectedVersionTitle.text = "${entry.category.displayLabel} ${entry.id}"
-        val is32BitIncompatible = JavaRuntimeManager(this).is32BitDevice() && runtime != JvmRuntime.JAVA_8
-        if (is32BitIncompatible) {
-            binding.tvSelectedRuntimeWarning.visibility = View.VISIBLE
-            binding.tvSelectedRuntimeWarning.text =
-                "32-bit ABI: ${runtime.displayName} unsupported — pick MC ≤ 1.16.5 (JRE 8)"
+        val titlePrefix = entry.modloaderTag ?: entry.category.displayLabel
+        binding.tvSelectedVersionTitle.text = "$titlePrefix ${entry.id}"
+        if (isVirtualWin) {
+            val winStatus = VirtualWinEnvManager(this).inspectStatus()
+            if (!winStatus.isSupportedAbi) {
+                binding.tvSelectedRuntimeWarning.visibility = View.VISIBLE
+                binding.tvSelectedRuntimeWarning.text =
+                    "Virtual Windows Env requires 64-bit ABI (arm64-v8a / x86_64) — switch to Native Runtime"
+            } else {
+                binding.tvSelectedRuntimeWarning.visibility = View.GONE
+            }
         } else {
-            binding.tvSelectedRuntimeWarning.visibility = View.GONE
+            val is32BitIncompatible = JavaRuntimeManager(this).is32BitDevice() && runtime != JvmRuntime.JAVA_8
+            if (is32BitIncompatible) {
+                binding.tvSelectedRuntimeWarning.visibility = View.VISIBLE
+                binding.tvSelectedRuntimeWarning.text =
+                    "32-bit ABI: ${runtime.displayName} unsupported — pick MC ≤ 1.16.5 (JRE 8)"
+            } else {
+                binding.tvSelectedRuntimeWarning.visibility = View.GONE
+            }
         }
 
         val installed = viewModel.repository.isVersionInstalled(entry.id)
@@ -636,6 +811,40 @@ class MainActivity : AppCompatActivity() {
         runtimeErrorCode: ErrorCode? = null
     ) {
         val settings = viewModel.settings.value
+        if (settings.executionBackend == ExecutionBackend.VIRTUAL_WINDOWS_MOJO) {
+            val winStatus = VirtualWinEnvManager(this).inspectStatus()
+            if (!winStatus.isReady) {
+                JvmBridge.resetLatestLog(
+                    this,
+                    "=== kngoLauncher Virtual Windows Pre-Launch Check Failed (${detail.id}) ==="
+                )
+                if (!runtimeFetchError.isNullOrBlank()) {
+                    JvmBridge.appendLatestLog(this, "Virtual Env Fetch Error: $runtimeFetchError")
+                }
+                JvmBridge.appendLatestLog(this, winStatus.formatReport())
+                val details = buildString {
+                    if (!runtimeFetchError.isNullOrBlank()) {
+                        appendLine(runtimeFetchError)
+                        appendLine()
+                    }
+                    append(winStatus.formatReport())
+                }
+                ErrorDialogManager.showError(
+                    context = this,
+                    errorCode = runtimeErrorCode ?: ErrorCode.ERR_601,
+                    title = ErrorCode.ERR_601.defaultTitle,
+                    throwableOrMessage = details,
+                    neutralButtonLabel = getString(R.string.btn_import_virtual_env),
+                    onNeutralClick = {
+                        virtualWinEnvPickerLauncher.launch(arrayOf("*/*"))
+                    }
+                )
+                return
+            }
+            startGameActivity(detail, runtime, account, killLauncher = settings.killLauncherOnLaunch)
+            return
+        }
+
         val runtimeManager = JavaRuntimeManager(this)
         val preflight = runtimeManager.verifyPreLaunchEnvironment(
             runtime = runtime,

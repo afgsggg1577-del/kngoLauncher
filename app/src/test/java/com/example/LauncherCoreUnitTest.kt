@@ -394,7 +394,7 @@ class LauncherCoreUnitTest {
     fun `error dialog manager and global crash classifier cover all structured error codes`() {
         val expectedCodes = listOf(
             "ERR-101", "ERR-102", "ERR-201", "ERR-202",
-            "ERR-301", "ERR-401", "ERR-402", "ERR-999"
+            "ERR-301", "ERR-401", "ERR-402", "ERR-501", "ERR-601", "ERR-999"
         )
         assertEquals(expectedCodes, ErrorCode.entries.map { it.code })
 
@@ -425,6 +425,10 @@ class LauncherCoreUnitTest {
         assertEquals(
             ErrorCode.ERR_101,
             LauncherApp.classifyThrowable(java.net.UnknownHostException("launchermeta.mojang.com"))
+        )
+        assertEquals(
+            ErrorCode.ERR_501,
+            LauncherApp.classifyThrowable(IllegalStateException("Fabric install_profile error"))
         )
         assertEquals(
             ErrorCode.ERR_999,
@@ -961,5 +965,381 @@ class LauncherCoreUnitTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `v31 virtual windows env backend models, urls, headless env, and err601 classification`() {
+        // 1. ExecutionBackend persistence value mapping
+        assertEquals(
+            com.example.data.model.ExecutionBackend.NATIVE_ANDROID,
+            com.example.data.model.ExecutionBackend.fromPrefValue(null)
+        )
+        assertEquals(
+            com.example.data.model.ExecutionBackend.VIRTUAL_WINDOWS_MOJO,
+            com.example.data.model.ExecutionBackend.fromPrefValue("virtual_windows_mojo")
+        )
+        assertEquals(
+            com.example.data.model.ExecutionBackend.VIRTUAL_WINDOWS_MOJO,
+            com.example.data.model.ExecutionBackend.fromPrefValue("VIRTUAL_WINDOWS_MOJO")
+        )
+
+        // 2. RuntimeUrls ABI routing
+        assertTrue(com.example.engine.RuntimeUrls.isVirtualWinSupportedAbi("arm64-v8a"))
+        assertTrue(com.example.engine.RuntimeUrls.isVirtualWinSupportedAbi("x86_64"))
+        assertFalse(com.example.engine.RuntimeUrls.isVirtualWinSupportedAbi("armeabi-v7a"))
+        assertFalse(com.example.engine.RuntimeUrls.isVirtualWinSupportedAbi("x86"))
+
+        val arm64Pkg = requireNotNull(com.example.engine.RuntimeUrls.resolvePackageForAbi("arm64-v8a"))
+        assertTrue(arm64Pkg.requiresBox64)
+        assertTrue(arm64Pkg.downloadUrl.startsWith("https://"))
+
+        val x64Pkg = requireNotNull(com.example.engine.RuntimeUrls.resolvePackageForAbi("x86_64"))
+        assertFalse(x64Pkg.requiresBox64)
+        assertTrue(x64Pkg.downloadUrl.startsWith("https://"))
+
+        // 3. Wine Z: path mapping & headless environment variables
+        assertEquals(
+            "Z:\\storage\\emulated\\0\\.minecraft\\versions\\1.21.4\\1.21.4.jar",
+            com.example.engine.VirtualWinLauncher.toWinePath("/storage/emulated/0/.minecraft/versions/1.21.4/1.21.4.jar")
+        )
+        val fakeRoot = File("/tmp/virtual_win_env")
+        val fakePrefix = File(fakeRoot, "prefix")
+        val fakeStatus = com.example.engine.VirtualWinEnvStatus(
+            isReady = true,
+            abiFolder = "arm64-v8a",
+            isSupportedAbi = true,
+            requiresBox64 = true,
+            rootDir = fakeRoot,
+            wineBinary = File(fakeRoot, "bin/wine64"),
+            box64Binary = File(fakeRoot, "bin/box64"),
+            windowsJavaExe = File(fakeRoot, "jre/bin/javaw.exe"),
+            winePrefixDir = fakePrefix,
+            missingComponents = emptyList(),
+            summaryLabel = "Ready"
+        )
+        val settings = LauncherSettings(
+            allocatedRamMb = 1024,
+            gcPreset = GcPreset.LOW_RAM_G1GC,
+            renderer = RendererBackend.ZINK,
+            killLauncherOnLaunch = true,
+            customJvmArgs = "",
+            controlOpacity = 0.72f,
+            controlScale = 1.0f,
+            executionBackend = com.example.data.model.ExecutionBackend.VIRTUAL_WINDOWS_MOJO
+        )
+        val winEnv = com.example.engine.VirtualWinLauncher.buildHeadlessEnvironment(
+            envStatus = fakeStatus,
+            settings = settings,
+            nativesDir = File("/tmp/natives/arm64-v8a")
+        )
+        assertEquals(fakePrefix.absolutePath, winEnv["WINEPREFIX"])
+        assertEquals("-all", winEnv["WINEDEBUG"])
+        assertEquals("1", winEnv["BOX64_DYNAREC"])
+        assertEquals("3", winEnv["LIBGL_ES"])
+        assertEquals("zink", winEnv["GALLIUM_DRIVER"])
+
+        val lowEndWinEnv = com.example.engine.VirtualWinLauncher.buildHeadlessEnvironment(
+            envStatus = fakeStatus,
+            settings = settings.copy(isUltraLowEndModeEnabled = true),
+            nativesDir = File("/tmp/natives/arm64-v8a")
+        )
+        assertEquals("2", lowEndWinEnv["LIBGL_ES"])
+        assertEquals("1", lowEndWinEnv["LIBGL_SHRINK"])
+
+        // 4. Structured ERR-601 classification
+        assertEquals("ERR-601", ErrorCode.ERR_601.code)
+        assertEquals(
+            ErrorCode.ERR_601,
+            LauncherApp.classifyThrowable(IllegalStateException("Box64 wine javaw.exe failed"))
+        )
+    }
+
+    @Test
+    fun `fabric and forge metadata parsers resolve versions, builds, and inheritsFrom chains cleanly`() {
+        // 1. Fabric Meta API parsers
+        val gameJson = """
+            [
+              {"version":"1.21.4","stable":true},
+              {"version":"25w09b","stable":false},
+              {"version":"1.20.1","stable":true}
+            ]
+        """.trimIndent()
+        val stableGames = com.example.engine.FabricInstaller.parseGameVersionsJson(gameJson, stableOnly = true)
+        assertEquals(listOf("1.21.4", "1.20.1"), stableGames.map { it.version })
+
+        val loaderJson = """
+            [
+              {"loader":{"version":"0.16.9","stable":true},"intermediary":{"version":"1.21.4"}},
+              {"loader":{"version":"0.16.8","stable":false},"intermediary":{"version":"1.21.4"}}
+            ]
+        """.trimIndent()
+        val loaders = com.example.engine.FabricInstaller.parseLoaderBuildsJson(loaderJson)
+        assertEquals(2, loaders.size)
+        assertEquals("0.16.9", loaders[0].loaderVersion)
+        assertTrue(loaders[0].stable)
+        assertEquals(
+            "https://meta.fabricmc.net/v2/versions/loader/1.21.4/0.16.9/profile/json",
+            com.example.engine.FabricInstaller.profileJsonUrl("1.21.4", "0.16.9")
+        )
+
+        // 2. Forge promotions_slim.json parser
+        val promosJson = """
+            {
+              "homepage": "https://files.minecraftforge.net/net/minecraftforge/forge/",
+              "promos": {
+                "1.8.9-latest": "11.15.1.2318",
+                "1.12.2-recommended": "14.23.5.2859",
+                "1.20.1-recommended": "47.3.0",
+                "1.20.1-latest": "47.3.11"
+              }
+            }
+        """.trimIndent()
+        val forgeBuilds = com.example.engine.ForgeInstaller.parsePromotionsSlimJson(promosJson)
+        assertEquals(4, forgeBuilds.size)
+        assertEquals("1.20.1", forgeBuilds[0].mcVersion)
+        assertEquals("recommended", forgeBuilds[0].channel)
+        assertEquals("47.3.0", forgeBuilds[0].forgeVersion)
+        val urls = com.example.engine.ForgeInstaller.resolveInstallerCandidateUrls("1.20.1", "47.3.0")
+        assertTrue(urls[0].contains("maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.3.0/forge-1.20.1-47.3.0-installer.jar"))
+
+        // 3. VersionEntry modloader badges
+        val fabricEntry = com.example.data.model.VersionEntry(
+            id = "fabric-loader-0.16.9-1.21.4",
+            type = "release",
+            url = "file:///tmp/fabric.json",
+            time = "",
+            releaseTime = "2025-01-01",
+            modloader = "fabric"
+        )
+        val forgeEntry = com.example.data.model.VersionEntry(
+            id = "1.20.1-forge-47.3.0",
+            type = "release",
+            url = "file:///tmp/forge.json",
+            time = "",
+            releaseTime = "2025-01-01",
+            modloader = "forge"
+        )
+        assertEquals("FABRIC", fabricEntry.modloaderTag)
+        assertEquals("FORGE", forgeEntry.modloaderTag)
+    }
+
+    @Test
+    fun `inheritsFrom merges vanilla parent libraries, client jar, and jvm args with modloader profile`() {
+        val tempMcDir = java.nio.file.Files.createTempDirectory("kngolauncher_inherit_test").toFile()
+        try {
+            val vanillaDir = File(tempMcDir, "versions/1.21.4").apply { mkdirs() }
+            File(vanillaDir, "1.21.4.jar").writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+            File(vanillaDir, "1.21.4.json").writeText(
+                """
+                {
+                  "id": "1.21.4",
+                  "type": "release",
+                  "mainClass": "net.minecraft.client.main.Main",
+                  "assets": "19",
+                  "javaVersion": { "majorVersion": 21 },
+                  "downloads": {
+                    "client": { "sha1": "abc", "size": 123, "url": "https://example.com/client.jar" }
+                  },
+                  "libraries": [
+                    { "name": "org.ow2.asm:asm:9.6" },
+                    { "name": "com.google.guava:guava:32.1.2-jre" }
+                  ],
+                  "arguments": {
+                    "game": ["--username", "${'$'}{auth_player_name}", "--version", "${'$'}{version_name}"]
+                  }
+                }
+                """.trimIndent()
+            )
+
+            val fabricDir = File(tempMcDir, "versions/fabric-loader-0.16.9-1.21.4").apply { mkdirs() }
+            val fabricJsonText = """
+                {
+                  "id": "fabric-loader-0.16.9-1.21.4",
+                  "inheritsFrom": "1.21.4",
+                  "type": "release",
+                  "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+                  "libraries": [
+                    { "name": "net.fabricmc:fabric-loader:0.16.9", "url": "https://maven.fabricmc.net/" },
+                    { "name": "org.ow2.asm:asm:9.7.1", "url": "https://maven.fabricmc.net/" }
+                  ],
+                  "arguments": {
+                    "jvm": ["-DFabricMcEmu=net.minecraft.client.main.Main"]
+                  }
+                }
+            """.trimIndent()
+            File(fabricDir, "fabric-loader-0.16.9-1.21.4.json").writeText(fabricJsonText)
+
+            val moshi = Moshi.Builder()
+                .add(com.example.data.model.VersionArgItemAdapter())
+                .build()
+            val detailAdapter = moshi.adapter(VersionDetail::class.java)
+            val rawChild = requireNotNull(detailAdapter.fromJson(fabricJsonText))
+
+            assertTrue(com.example.engine.VersionInstaller.isVersionInstalled(tempMcDir, "fabric-loader-0.16.9-1.21.4"))
+            val merged = com.example.engine.VersionInstaller.resolveMergedVersionDetail(tempMcDir, rawChild)
+            assertEquals("net.fabricmc.loader.impl.launch.knot.KnotClient", merged.mainClass)
+            assertEquals(21, merged.javaVersion?.majorVersion)
+            assertEquals("19", merged.assets)
+            // Child asm 9.7.1 overrides parent asm 9.6, while parent guava is preserved
+            val coords = merged.libraries.map { it.name }
+            assertTrue(coords.contains("org.ow2.asm:asm:9.7.1"))
+            assertFalse(coords.contains("org.ow2.asm:asm:9.6"))
+            assertTrue(coords.contains("com.google.guava:guava:32.1.2-jre"))
+            assertTrue(coords.contains("net.fabricmc:fabric-loader:0.16.9"))
+
+            // Resolve client JAR walks back to vanilla 1.21.4.jar
+            val clientJar = com.example.engine.VersionInstaller.resolveClientJar(tempMcDir, merged)
+            assertEquals("1.21.4.jar", clientJar.name)
+
+            val detailJvmFlags = LaunchArgumentBuilder.buildDetailJvmFlags(
+                detail = merged,
+                libraryDirPath = File(tempMcDir, "libraries").absolutePath
+            )
+            assertTrue(detailJvmFlags.contains("-DFabricMcEmu=net.minecraft.client.main.Main"))
+
+            val profiles = com.example.data.remote.MojangRepository.scanInstalledModloaderProfiles(tempMcDir)
+            assertEquals(1, profiles.size)
+            assertEquals("FABRIC", profiles[0].modloaderTag)
+        } finally {
+            tempMcDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `mod manager lists, imports, toggles disabled suffix, counts, and deletes jars`() {
+        val tempDir = java.nio.file.Files.createTempDirectory("kngolauncher_mods_test").toFile()
+        try {
+            val modsDir = File(tempDir, "mods")
+            val validZipBytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3, 4)
+
+            val imported = com.example.ui.ModManagerDialog.importModStream(
+                modsDir = modsDir,
+                rawFileName = "sodium-fabric-0.5.8.jar",
+                input = java.io.ByteArrayInputStream(validZipBytes)
+            ).getOrThrow()
+            assertTrue(imported.exists())
+            assertEquals(1, com.example.ui.ModManagerDialog.countActiveMods(modsDir))
+
+            // Reject non-JAR invalid stream cleanly with ERR-501
+            val invalidRes = com.example.ui.ModManagerDialog.importModStream(
+                modsDir = modsDir,
+                rawFileName = "not-a-jar.jar",
+                input = java.io.ByteArrayInputStream("plain text".toByteArray())
+            )
+            assertTrue(invalidRes.isFailure)
+
+            // Instant toggle -> .jar.disabled
+            val itemsBefore = com.example.ui.ModManagerDialog.listMods(modsDir)
+            assertEquals(1, itemsBefore.size)
+            assertTrue(itemsBefore[0].isEnabled)
+
+            val disabled = com.example.ui.ModManagerDialog.toggleModEnabled(itemsBefore[0]).getOrThrow()
+            assertFalse(disabled.isEnabled)
+            assertEquals("sodium-fabric-0.5.8.jar.disabled", disabled.file.name)
+            assertEquals(0, com.example.ui.ModManagerDialog.countActiveMods(modsDir))
+
+            // Toggle back -> .jar
+            val reenabled = com.example.ui.ModManagerDialog.toggleModEnabled(disabled).getOrThrow()
+            assertTrue(reenabled.isEnabled)
+            assertEquals("sodium-fabric-0.5.8.jar", reenabled.file.name)
+            assertEquals(1, com.example.ui.ModManagerDialog.countActiveMods(modsDir))
+
+            // Delete mod cleanly
+            assertTrue(com.example.ui.ModManagerDialog.deleteMod(reenabled))
+            assertEquals(0, com.example.ui.ModManagerDialog.listMods(modsDir).size)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `modrinth browser builds loader facets, parses search pages, selects jar versions, and formats paths`() {
+        // 1. Dynamic facets for Fabric, Forge, and Vanilla
+        assertEquals(
+            "[[\"project_type:mod\"],[\"categories:fabric\"],[\"versions:1.20.1\"]]",
+            com.example.engine.ModrinthBrowser.buildSearchFacetsJson("1.20.1", "Fabric")
+        )
+        assertEquals(
+            "[[\"project_type:mod\"],[\"categories:forge\"],[\"versions:1.20.1\"]]",
+            com.example.engine.ModrinthBrowser.buildSearchFacetsJson("1.20.1", "FORGE")
+        )
+        assertEquals(
+            "[[\"project_type:mod\"]]",
+            com.example.engine.ModrinthBrowser.buildSearchFacetsJson("1.21.4", null)
+        )
+
+        val versionsUrl = com.example.engine.ModrinthBrowser.buildProjectVersionsUrl("AANobbMI", "1.20.1", "fabric")
+        assertTrue(versionsUrl.startsWith("https://api.modrinth.com/v2/project/AANobbMI/version?"))
+        assertTrue(versionsUrl.contains("loaders="))
+        assertTrue(versionsUrl.contains("game_versions="))
+
+        // 2. Search JSON response & pagination
+        val searchJson = """
+            {
+              "hits": [
+                {
+                  "project_id": "AANobbMI",
+                  "slug": "sodium",
+                  "author": "jellysquid3",
+                  "title": "Sodium",
+                  "description": "Modern rendering engine for Minecraft",
+                  "downloads": 25400000
+                }
+              ],
+              "offset": 0,
+              "limit": 20,
+              "total_hits": 1450
+            }
+        """.trimIndent()
+        val page = com.example.engine.ModrinthBrowser.parseSearchResponse(searchJson)
+        assertEquals(1, page.items.size)
+        assertEquals("Sodium", page.items[0].title)
+        assertEquals("jellysquid3", page.items[0].author)
+        assertTrue(page.hasMore)
+        assertEquals(1, page.nextOffset)
+        assertEquals("25.4M downloads", com.example.engine.ModrinthBrowser.formatDownloadCount(25_400_000L))
+
+        // 3. Version & primary .jar selection prefers release + matching loader/version
+        val versionsJson = """
+            [
+              {
+                "id": "v-beta",
+                "version_number": "0.6.0-beta.1",
+                "version_type": "beta",
+                "game_versions": ["1.20.1"],
+                "loaders": ["fabric"],
+                "files": [
+                  { "url": "https://cdn.modrinth.com/beta.jar", "filename": "sodium-beta.jar", "primary": true, "size": 100, "hashes": { "sha1": "aaa" } }
+                ]
+              },
+              {
+                "id": "v-rel",
+                "version_number": "mc1.20.1-0.5.11",
+                "version_type": "release",
+                "game_versions": ["1.20.1"],
+                "loaders": ["fabric"],
+                "files": [
+                  { "url": "https://cdn.modrinth.com/sources.jar", "filename": "sodium-sources.jar", "primary": false, "size": 50, "hashes": { "sha1": "bbb" } },
+                  { "url": "https://cdn.modrinth.com/release.jar", "filename": "sodium-fabric-0.5.11.jar", "primary": true, "size": 200, "hashes": { "sha1": "ccc" } }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val chosen = com.example.engine.ModrinthBrowser.selectCompatibleVersionAndJar(
+            versionsJson = versionsJson,
+            mcVersion = "1.20.1",
+            loader = "fabric"
+        )
+        assertNotNull(chosen)
+        assertEquals("mc1.20.1-0.5.11", chosen!!.first.version_number)
+        assertEquals("sodium-fabric-0.5.11.jar", chosen.second.filename)
+        assertEquals("ccc", chosen.second.hashes?.sha1)
+
+        // 4. Accessible Android/data path banner formatting
+        val sampleDir = File("/storage/emulated/0/Android/data/com.aistudio.litecraft.qvmxkp/files/.minecraft/mods")
+        assertEquals(
+            "Android/data/com.aistudio.litecraft.qvmxkp/files/.minecraft/mods/",
+            com.example.ui.ModManagerDialog.formatAccessibleModsPath(sampleDir)
+        )
     }
 }
